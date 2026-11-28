@@ -498,7 +498,9 @@ uv pip install flake8 pytest
 ```
 
 The example wrappers under `examples/` are integration paths. They expect
-a configured and activated QFw environment.
+a configured and activated QFw environment. CI runs one of them, the fake
+IQM example, from an install:
+`./.github/scripts/ci-fake-iqm.sh <install prefix>`.
 
 </details>
 

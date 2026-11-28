@@ -18,10 +18,14 @@ All three trigger workflows call `test-reusable.yml` with identical jobs, so PR 
 - **`ci-syntax`** — Flake8 lint on `services/`, `service-apis/`, `backends/`, `examples/`, plus `python -m py_compile` on those directories
 - **`ci-mock`** — `python -m pytest tests/mock -q`
 - **`ci-qdmi`** — all of `tests/qiskit`, without provider submission: the released IQM, Amazon Braket, IBM, and Pasqal adapters, circuit serialization, IQM transpilation, and the Qiskit backend's target
+- **`ci-pulser`** — `tests/pulser`, the Pulser client against released Pulser
+- **`ci-qblox`** — `tests/qblox`, the Qblox service against the released Qblox stack
+- **`ci-resolve`** — the requirements files the build installs resolve together, with the overrides
+- **`ci-build`** — QFw built with its bundled DEFw on a Mochi stack that DEFw's own script builds, then the two CMake smoke tests, then the fake IQM example run from an install through a real directory service and QPM
 
-The syntax and mock jobs run on Python 3.10 and 3.12, selected by the shared `python_versions` input. The provider job uses Python 3.12 to match the cluster runtime.
+The syntax and mock jobs run on Python 3.10 and 3.12, selected by the shared `python_versions` input. The other jobs use Python 3.12 to match the cluster runtime.
 
-**Integration tests** require a running distributed framework (PRTE, DEFw, QPM services, simulator binaries) and must be run manually or on dedicated hardware. When self-hosted runners or a containerized stack become available, add steps to `test-reusable.yml`.
+**Integration tests.** `ci-build` runs one: the fake IQM example, which starts a directory service and a QPM on the runner and sends a circuit through them. The others need PRTE, simulator binaries or more than one node, and must be run manually or on dedicated hardware. When self-hosted runners or a containerized stack become available, add steps to `test-reusable.yml`.
 
 ## Running checks locally
 
@@ -31,6 +35,13 @@ The syntax and mock jobs run on Python 3.10 and 3.12, selected by the shared `py
 pip install flake8 pytest        # one-time dependency install
 ./.github/scripts/ci-syntax.sh   # run lint and syntax checks
 ./.github/scripts/ci-mock.sh     # run CI-safe mock tests
+```
+
+`.github/scripts/ci-fake-iqm.sh` is the run that `ci-build` makes. It takes the prefix of a QFw installed with its DEFw, and needs `pip install qiskit` beside what that build installed:
+
+```bash
+cmake --install build --prefix "$HOME/qfw"
+./.github/scripts/ci-fake-iqm.sh "$HOME/qfw"
 ```
 
 > **CI helper location:** CI-oriented shell helpers live in `.github/scripts/`.
