@@ -1,5 +1,14 @@
 # Libfabric Transport Design
 
+**Superseded, November 2026:** This document designs a libfabric transport
+inside DEFw v1's C runtime. DEFw v1 has been removed, and that transport went
+with it, along with `DEFW_TRANSPORT`, `DEFW_OFI_PROVIDER` and
+`DEFW_ENABLE_LIBFABRIC`. DEFw v2 has no transport of its own. It runs on
+Mercury and Margo, and a process chooses its provider with `DEFW2_ADDRESS`:
+`ofi+tcp://`, `ofi+cxi://` on Slingshot, or `na+sm://` on one node.
+`DEFw/docs/design_v2.md` is the design. This document is kept as the record
+of the v1 work and of what it found out about the providers.
+
 ## Table Of Contents
 
 - [Purpose](#purpose)
