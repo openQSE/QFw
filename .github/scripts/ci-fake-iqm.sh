@@ -51,9 +51,9 @@ trap finish EXIT
 source "$1/bin/qfw-activate"
 export QFW_RUN_BASE_DIR="${work}/runs"
 # The packaged site.yaml puts the site directory's connection file under
-# QFW_SHARED_ROOT. The local profile never reads that file, but QFw refuses
-# a configuration that names an unset variable.
-export QFW_SHARED_ROOT="${work}/shared"
+# QFW_SHARED_ROOT. The local profile starts its own directory and must not
+# need the variable, wherever this runs.
+unset QFW_SHARED_ROOT
 export QFW_EXAMPLE_LOG_ARCHIVE_DIR="${work}/logs"
 export QFW_EXAMPLE_RESULT_FILE="${work}/result.jsonl"
 

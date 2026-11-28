@@ -35,7 +35,8 @@ environment variable is a configuration error.
 .SH DIRECTORY-SERVICE MAPPING
 The
 .B directory-service
-mapping describes the long-running site directory service.
+mapping describes the long-running site directory service. A run that starts
+its own directory, as the local profile does, does not read this mapping.
 .TP
 .B name
 DEFw name of the directory service.

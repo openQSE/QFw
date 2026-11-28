@@ -8,7 +8,8 @@ install:
 
 # Long-running site directory-service configuration. The service host is a
 # launch-time choice made by qfw-dir-svc --node and is published in the
-# connection file; do not put an allocation node name in this file.
+# connection file; do not put an allocation node name in this file. A run in
+# the local profile starts its own directory and does not read this section.
 directory-service:
   # Stable DEFw identity shared by the directory service and its clients.
   name: qfw-site-dirsvc
