@@ -9,15 +9,17 @@
 #   - ci-mock: pytest tests under tests/mock
 #   - ci-qdmi: tests/qiskit, against the released provider adapters
 #   - ci-pulser: the Pulser client against released Pulser
+#   - ci-qblox: the Qblox service against the released Qblox stack
 #   - ci-resolve: the requirements files resolve together with overrides
-#   - ci-build: QFw built with its bundled DEFw, and the CMake smoke tests
+#   - ci-build: QFw built with its bundled DEFw, the CMake smoke tests, and
+#     one circuit run through a directory service and a QPM
 #
-# Note: QFw integration tests require a running distributed framework
-# (PRTE, DEFw, QPM services, simulator binaries) and do not run here. They
-# are run manually or on dedicated hardware. ci-build does build DEFw, so a
-# run of the fake IQM example on a runner is within reach. When self-hosted
-# runners or a containerized stack become available, add integration test
-# steps here.
+# Note: ci-build's run of the fake IQM example is the one integration test
+# here. It starts a directory service and a QPM on the runner and sends a
+# circuit through them. The others need PRTE, simulator binaries or more
+# than one node, and are run manually or on dedicated hardware. When
+# self-hosted runners or a containerized stack become available, add
+# integration test steps here.
 #
 # To modify CI behavior for PRs vs main vs release, edit the caller workflows.
 
@@ -135,6 +137,19 @@ jobs:
       run: cmake --build build --parallel "$(nproc)"
     - name: Run the CMake smoke tests
       run: ctest --test-dir build --output-on-failure -R '^qfw_'
+    - name: Install what the fake IQM example needs from Python
+      # Qiskit, for the application, and the NumPy it brings. PyYAML and
+      # cffi are here already, from the build. All of setup/requirements.txt
+      # would bring every provider's SDK, and this run reaches no provider.
+      run: python -m pip install -c setup/requirements.txt qiskit
+    - name: Run a circuit through a directory service and a QPM
+      # The smoke tests above put stand-ins where DEFw's programs go. This
+      # runs the programs themselves, from an install. The script stops a
+      # run that hangs after five minutes, and prints the services' logs.
+      timeout-minutes: 10
+      run: |
+        cmake --install build --prefix "$RUNNER_TEMP/qfw"
+        bash .github/scripts/ci-fake-iqm.sh "$RUNNER_TEMP/qfw"
 
   ci-pulser:
     name: ci-pulser (released Pulser)
