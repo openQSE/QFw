@@ -1,5 +1,11 @@
 # Implementation Plan
 
+**DEFw v2, November 2026:** This plan was written for DEFw v1, which has been
+removed. PH8.3 describes `defw-python` as it was then: a check of the Python
+version against `defwp --py-version`, then a call to `defwp-wrapper`. DEFw v2
+embeds no interpreter, so `defw-python` is now a wrapper around DEFw's
+`defw2-python`, and `qfw-activate` no longer exports `DEFW_CONFIG_PATH`.
+
 The implementation should proceed from infrastructure toward managed execution.
 The first phases separate DEFw directory, transport, endpoint resolution, API,
 and QPM controller responsibilities. Later phases make `qhw-admission` and

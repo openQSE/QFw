@@ -2,6 +2,15 @@
 
 **Status:** proposed design
 
+**DEFw v2, November 2026:** The phases below name files of DEFw v1:
+`api_dirsvc.py`, `svc_dirsvc.py`, `defw_directory.py`, `defw_peers.py`,
+`defw_workers.py` and DEFw's `tests/directory`. DEFw v1 has been removed. On
+DEFw v2 the directory service is the C program `defw2-dirsvc`, and DEFw's
+`defw2.compat` package delivers the same directory events,
+`SERVICE_CONNECTED` and `SERVICE_DISCONNECTED`, and the peer events to QFw's
+callback. `DEFw/src2/bindings/python/README.md` describes that under "v1 code
+on v2".
+
 ## Purpose
 
 QFw clients discover a QPMd through the DEFw directory service and then call
