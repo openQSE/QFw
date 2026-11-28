@@ -69,7 +69,15 @@ install prefix should also build and install the bundled DEFw tree. That
 builds DEFw v2, which QFw runs on, and it needs Margo and Argobots 1.2 or
 later, found through pkg-config. Appendix B of `DEFw/docs/design_v2.md`
 lists the versions QFw is tested with. Without one of them the configure
-step stops and names the missing package:
+step stops and names the missing package. Where no package provides them,
+`DEFw/.github/scripts/build-mochi.sh <prefix>` builds them, as CI does.
+
+The build also needs SWIG, for the `qhw-admission` and `qhw-scheduler`
+bindings. It is tested with SWIG 4.3.0. SWIG 4.2.0, which Ubuntu 24.04
+ships, rejects a `qhw-scheduler` header, and `pip install swig==4.3.0`
+provides the tested one.
+
+Then install:
 
 ```bash
 ./setup/qfw_install.sh --prefix /path/to/qfw-install --with-defw
