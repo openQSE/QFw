@@ -464,7 +464,8 @@ QFw expands braced environment references while reading configuration paths.
 `qfw-activate` sets `QFW_PREFIX` and `DEFW_PREFIX` before these files are read.
 The site administrator sets `QFW_SHARED_ROOT` to a path shared by service and
 application nodes. An unset or empty referenced variable is a configuration
-error.
+error. A run in the local profile starts its own directory and does not read
+the `directory-service` section, so it needs no `QFW_SHARED_ROOT`.
 
 | Owner | Used by and when | Purpose |
 | --- | --- | --- |

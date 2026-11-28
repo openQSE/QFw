@@ -87,7 +87,16 @@ def start_directory(argv):
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
-    use_site_defaults = bool(
+    # The site's directory-service section stands in for whatever the
+    # caller left out of a name, a host, a port and a startup timeout.
+    # qfw-setup starts an application's own directory with all four, and
+    # the section is then not read. It describes the site's directory, and
+    # resolving it takes what only a site run has, such as the shared root
+    # its connection file sits under.
+    caller_chose_everything = bool(
+        args.name and args.host and
+        args.listen_port is not None and args.timeout is not None)
+    use_site_defaults = not caller_chose_everything and bool(
         args.site_config or not (args.name and args.listen_port is not None))
     site_path = (
         qfw_config.resolve_site_config(args.site_config)
