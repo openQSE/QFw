@@ -24,12 +24,10 @@ fi
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/qfw-ci-fake-iqm.XXXXXX")"
 
 # What a failed run leaves to read. The example copies its services' logs
-# out before it removes its run directory. An example that the time limit
-# below stops does not always get that far: timeout signals it twice, and
-# bash skips its exit trap when the second signal comes before it has acted
-# on the first. Its services then still run and its run is still marked as
-# the current one, so they are stopped here and their logs are read where
-# they were written.
+# out before it removes its run directory, also when the time limit below
+# stops it. An example that had to be killed did neither. Its services
+# then still run and its run is still marked as the current one, so they
+# are stopped here and their logs are read where they were written.
 finish() {
 	local rc=$?
 	local log
@@ -59,9 +57,8 @@ export QFW_EXAMPLE_RESULT_FILE="${work}/result.jsonl"
 
 # The run takes seconds. One that hangs is stopped here, so that its
 # services' logs are printed. The job's own time limit would end it with
-# nothing to read. timeout stops the example and its application. The
-# services run in sessions of their own, and finish stops them when the
-# example did not.
+# nothing to read. On SIGTERM the example releases its reservation and
+# tears down, and it is killed if that takes more than 30 seconds.
 echo "--- fake IQM example ---"
 timeout -k 30 300 \
 	"${QFW_SHARE_DIR}/examples/qfw_qiskit_simple.sh" --backend fake-iqm 4
