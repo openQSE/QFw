@@ -572,6 +572,9 @@ qfw_slurm_release() {
 		return 0
 	fi
 	local output rc
+	# The release is not to be cut short by the signal that asked for it
+	# coming again.
+	qfw_example_hold_signals
 	set +e
 	output="$(
 		qfw_example_srun "${qfw_srun_control[@]}" \
@@ -606,6 +609,11 @@ qfw_slurm_exit() {
 }
 
 trap 'qfw_slurm_exit "$?"' EXIT
+# As in qfw_example_begin: SIGTERM and SIGHUP end the script through the
+# EXIT trap, so that a signal that comes twice still leaves the
+# reservation released.
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 qfw_slurm_emit "start" "running" 0 ""
 
 reserve_output="$(
