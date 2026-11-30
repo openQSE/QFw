@@ -240,6 +240,43 @@ def set_estimator(context, device_id, estimator, policy=None,
 	return None
 
 
+def _walltime_refusal(request):
+	"""The rejected decision for a request whose walltime leaves no
+	quantum budget, or None.
+
+	qhw-admission budgets quantum work as walltime_ns less
+	classical_runtime_ns and overhead_ns, and refuses a request where that
+	is not positive as an invalid argument. Its binding raises that as an
+	AdmissionError, which reaches the caller as a provider failure with no
+	word of the walltime. A request with no walltime at all is the common
+	case. Values that are not integers are left to qhw-admission.
+	"""
+	walltime = request.get("walltime_ns") or 0
+	reserved = (request.get("classical_runtime_ns") or 0) + (
+		request.get("overhead_ns") or 0)
+	if not all(isinstance(value, int) and not isinstance(value, bool)
+		   for value in (walltime, reserved)):
+		return None
+	if walltime > reserved:
+		return None
+	if walltime == 0:
+		message = (
+			"walltime_ns is required: admission budgets quantum work "
+			"within the job's walltime, which must exceed "
+			f"classical_runtime_ns + overhead_ns ({reserved})")
+	else:
+		message = (
+			f"walltime_ns {walltime} leaves no quantum budget: it must "
+			"exceed classical_runtime_ns + overhead_ns "
+			f"({reserved})")
+	return {
+		"status": DECISION_REJECTED,
+		"request_id": request.get("request_id"),
+		"reason": "invalid-walltime",
+		"message": message,
+	}
+
+
 def evaluate_request(context, request):
 	handler = _handler(context, "evaluate_request")
 	if handler is not None:
@@ -247,6 +284,9 @@ def evaluate_request(context, request):
 	if not admission_context_available(context):
 		raise QPMAdmissionUnavailable(
 			f"qhw-admission context is unavailable: {context.error}")
+	refusal = _walltime_refusal(request)
+	if refusal is not None:
+		return refusal
 
 	qhw_admission = _import_qhw_admission()
 	native_request = _native_admission_request(qhw_admission, request)
@@ -263,6 +303,9 @@ def reserve_request(context, request):
 	if not admission_context_available(context):
 		raise QPMAdmissionUnavailable(
 			f"qhw-admission context is unavailable: {context.error}")
+	refusal = _walltime_refusal(request)
+	if refusal is not None:
+		return refusal
 
 	qhw_admission = _import_qhw_admission()
 	native_request = _native_admission_request(qhw_admission, request)
