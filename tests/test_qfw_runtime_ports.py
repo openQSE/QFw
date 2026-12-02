@@ -586,6 +586,69 @@ def test_private_process_launcher_uses_defw_python_wrapper(
         "service")
 
 
+_PACKAGED_SITE = _REPO_ROOT / "share" / "qfw" / "config" / "site.yaml"
+
+
+def _capture_directory_start(monkeypatch):
+    captured = {}
+
+    def fake_start(name, env, pid_file, ready_file, timeout, *args):
+        captured.update(name=name, env=dict(env), timeout=timeout)
+        return 0
+
+    monkeypatch.setattr(
+        process_launcher, "_start_defw_owned_process", fake_start)
+    return captured
+
+
+def test_private_directory_launcher_needs_no_shared_root_for_a_local_run(
+        tmp_path, monkeypatch):
+    # The packaged site file puts the site directory's connection file
+    # under QFW_SHARED_ROOT. qfw-setup starts an application's own
+    # directory with a name, a host, a port and a timeout, which leaves
+    # the directory-service section nothing to supply, so a local run
+    # does not need the variable.
+    captured = _capture_directory_start(monkeypatch)
+    monkeypatch.delenv("QFW_SHARED_ROOT", raising=False)
+
+    rc = process_launcher.start_directory([
+        "--site-config", str(_PACKAGED_SITE),
+        "--run-dir", str(tmp_path / "run"),
+        "--name", "qfw-local-dirsvc",
+        "--host", "127.0.0.1",
+        "--listen-port", "18090",
+        "--timeout", "120",
+    ])
+
+    assert rc == 0
+    assert captured["name"] == "qfw-local-dirsvc"
+    assert captured["timeout"] == 120
+    assert captured["env"]["DEFW_LISTEN_PORT"] == "18090"
+    assert captured["env"]["QFW_SITE_CONFIG"] == str(_PACKAGED_SITE)
+
+
+def test_private_directory_launcher_reads_the_site_directory_for_defaults(
+        tmp_path, monkeypatch):
+    # Without a timeout the directory-service section supplies one, so it
+    # is read, and what it references has to resolve.
+    captured = _capture_directory_start(monkeypatch)
+    monkeypatch.delenv("QFW_SHARED_ROOT", raising=False)
+    arguments = [
+        "--site-config", str(_PACKAGED_SITE),
+        "--run-dir", str(tmp_path / "run"),
+        "--name", "qfw-site-dirsvc",
+        "--host", "127.0.0.1",
+        "--listen-port", "18090",
+    ]
+
+    with pytest.raises(ValueError, match="QFW_SHARED_ROOT"):
+        process_launcher.start_directory(arguments)
+
+    monkeypatch.setenv("QFW_SHARED_ROOT", str(tmp_path / "shared"))
+    assert process_launcher.start_directory(arguments) == 0
+    assert captured["timeout"] == 300
+
+
 def test_process_launcher_expands_site_simulator_nodes(monkeypatch):
     monkeypatch.setenv("QFW_SIMULATOR_NODES", "sim-a,sim-b")
 
