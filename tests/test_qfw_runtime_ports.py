@@ -208,6 +208,7 @@ def test_start_job_local_services_delegates_to_split_managers(
                 "directory": {
                     "name": "qfw-local-dirsvc",
                     "endpoint": "svc-a:18090",
+                    "telnet_port": 18091,
                     "connection_file": str(
                         run_dir / "service-plane" / "directory" /
                         "directory-service.json"),
@@ -219,6 +220,7 @@ def test_start_job_local_services_delegates_to_split_managers(
                 "service_id": kwargs["service_id"],
                 "target": "svc-a",
                 "listen_port": 8290 + index * 100,
+                "telnet_port": 8291 + index * 100,
             }],
         }
 
@@ -311,6 +313,7 @@ def test_start_job_local_services_places_every_role_on_group1(
                 "directory": {
                     "name": "qfw-local-dirsvc",
                     "endpoint": "svc-a:18090",
+                    "telnet_port": 18091,
                     "connection_file": str(
                         run_dir / "service-plane" / "directory" /
                         "directory-service.json"),
@@ -322,6 +325,7 @@ def test_start_job_local_services_places_every_role_on_group1(
                 "target": "svc-a",
                 "assigned_hosts": "svc-a,svc-b",
                 "listen_port": 8290,
+                "telnet_port": 8291,
             }],
         }
 
@@ -463,8 +467,12 @@ def test_teardown_keep_run_dir_clears_marker_after_cleanup(
     assert not (run_base / "current").exists()
 
 
+@pytest.mark.parametrize(
+    "variable, label",
+    [("DEFW_LISTEN_PORT", "listen"), ("DEFW_TELNET_PORT", "telnet")],
+)
 def test_private_process_launcher_refuses_a_port_already_in_use(
-        tmp_path, monkeypatch):
+        tmp_path, monkeypatch, variable, label):
     started = []
     monkeypatch.setattr(
         process_launcher,
@@ -486,9 +494,7 @@ def test_private_process_launcher_refuses_a_port_already_in_use(
         with pytest.raises(RuntimeError) as error:
             process_launcher._start_defw_owned_process(
                 "mpi-smoke",
-                {"DEFW_LOG_DIR": str(tmp_path / "logs"),
-                 "DEFW_LISTEN_PORT": str(port)},
-                ("qpm", "svc_mpi_smoke"),
+                {"DEFW_LOG_DIR": str(tmp_path / "logs"), variable: str(port)},
                 pid_file,
                 tmp_path / "svc-ready.json",
                 5,
@@ -498,7 +504,7 @@ def test_private_process_launcher_refuses_a_port_already_in_use(
                 lambda: True,
             )
 
-    assert f"listen port {port} is already in use" in str(error.value)
+    assert f"{label} port {port} is already in use" in str(error.value)
     assert started == []
     assert not pid_file.exists()
 
@@ -560,7 +566,6 @@ def test_private_process_launcher_uses_defw_python_wrapper(
     rc = process_launcher._start_defw_owned_process(
         "svc",
         {"DEFW_LOG_DIR": str(log_dir), "VIRTUAL_ENV": "/shared/venv"},
-        ("qpm", "svc_test"),
         pid_file,
         ready_file,
         5,
@@ -571,8 +576,7 @@ def test_private_process_launcher_uses_defw_python_wrapper(
     )
 
     assert rc == 0
-    assert captured["argv"] == [
-        "/usr/bin/defw-python", "--serve", "svc_test"]
+    assert captured["argv"] == ["/usr/bin/defw-python", "-d", "-x"]
     assert captured["env"]["VIRTUAL_ENV"] == "/shared/venv"
     assert captured["start_new_session"] is True
     assert Path(captured["stdout_name"]).name == "svc.stdout.log"
@@ -580,270 +584,6 @@ def test_private_process_launcher_uses_defw_python_wrapper(
     assert pid_file.read_text(encoding="utf-8") == "1234\n"
     assert json.loads(ready_file.read_text(encoding="utf-8"))["role"] == (
         "service")
-
-
-def _fake_process_start(monkeypatch, expected_command):
-    """Capture what _start_defw_owned_process would run."""
-    captured = {}
-
-    class FakeProcess:
-        pid = 4321
-
-        def poll(self):
-            return None
-
-        def wait(self):
-            return 0
-
-    def fake_command_path(name, env=None):
-        assert name == expected_command
-        return Path("/opt/qfw/bin") / name
-
-    def fake_popen(argv, env, start_new_session, stdout, stderr):
-        captured["argv"] = list(argv)
-        captured["env"] = dict(env)
-        return FakeProcess()
-
-    monkeypatch.setattr(process_launcher, "_command_path", fake_command_path)
-    monkeypatch.setattr(process_launcher.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(
-        process_launcher,
-        "_wait_process_ready",
-        lambda process, timeout, name, ready_probe, stderr_path=None: None,
-    )
-    return captured
-
-
-@pytest.mark.parametrize(
-    "role, command, argv",
-    [
-        (("qpm", "svc_fake_iqm_qpm"), "defw-python",
-         ["/opt/qfw/bin/defw-python", "--serve", "svc_fake_iqm_qpm"]),
-        (("directory", None), "defw2-dirsvc",
-         ["/opt/qfw/bin/defw2-dirsvc"]),
-    ],
-)
-def test_private_process_launcher_starts_a_qpm_and_the_directory(
-        tmp_path, monkeypatch, role, command, argv):
-    captured = _fake_process_start(monkeypatch, command)
-
-    rc = process_launcher._start_defw_owned_process(
-        "svc",
-        {"DEFW_LOG_DIR": str(tmp_path / "logs")},
-        role,
-        tmp_path / "svc.pid",
-        tmp_path / "svc-ready.json",
-        5,
-        True,
-        False,
-        {"role": role[0]},
-        lambda: True,
-    )
-
-    assert rc == 0
-    assert captured["argv"] == argv
-
-
-@pytest.mark.parametrize("caller_address, listens_at", [
-    (None, "ofi+tcp://127.0.0.1:18090"),
-    ("na+sm://", "na+sm://"),
-    ("ofi+tcp://submitter:41000", "ofi+tcp://127.0.0.1:18090"),
-])
-def test_private_directory_launcher_binds_to_its_endpoint(
-        tmp_path, monkeypatch, caller_address, listens_at):
-    # Every QFw process finds the directory from the host and port it was
-    # given, so the directory listens there, unless the caller chose
-    # another transport. An address with an endpoint is not that choice:
-    # it is where the caller itself listens, inherited.
-    captured = {}
-
-    def fake_start(name, env, role, *args):
-        captured["env"] = dict(env)
-        captured["role"] = role
-        return 0
-
-    if caller_address:
-        monkeypatch.setenv("DEFW2_ADDRESS", caller_address)
-    else:
-        monkeypatch.delenv("DEFW2_ADDRESS", raising=False)
-    monkeypatch.setattr(
-        process_launcher, "_start_defw_owned_process", fake_start)
-
-    rc = process_launcher.start_directory([
-        "--name", "qfw-local-dirsvc",
-        "--host", "127.0.0.1",
-        "--listen-port", "18090",
-        "--run-dir", str(tmp_path / "run"),
-    ])
-
-    assert rc == 0
-    assert captured["role"] == ("directory", None)
-    assert captured["env"]["DEFW2_ADDRESS"] == listens_at
-
-
-_PACKAGED_SITE = _REPO_ROOT / "share" / "qfw" / "config" / "site.yaml"
-
-
-def _capture_directory_start(monkeypatch):
-    captured = {}
-
-    def fake_start(name, env, role, pid_file, ready_file, timeout, *args):
-        captured.update(name=name, env=dict(env), timeout=timeout)
-        return 0
-
-    monkeypatch.setattr(
-        process_launcher, "_start_defw_owned_process", fake_start)
-    return captured
-
-
-def test_private_directory_launcher_needs_no_shared_root_for_a_local_run(
-        tmp_path, monkeypatch):
-    # The packaged site file puts the site directory's connection file
-    # under QFW_SHARED_ROOT. qfw-setup starts an application's own
-    # directory with a name, a host, a port and a timeout, which leaves
-    # the directory-service section nothing to supply, so a local run
-    # does not need the variable.
-    captured = _capture_directory_start(monkeypatch)
-    monkeypatch.delenv("QFW_SHARED_ROOT", raising=False)
-
-    rc = process_launcher.start_directory([
-        "--site-config", str(_PACKAGED_SITE),
-        "--run-dir", str(tmp_path / "run"),
-        "--name", "qfw-local-dirsvc",
-        "--host", "127.0.0.1",
-        "--listen-port", "18090",
-        "--timeout", "120",
-    ])
-
-    assert rc == 0
-    assert captured["name"] == "qfw-local-dirsvc"
-    assert captured["timeout"] == 120
-    assert captured["env"]["DEFW_LISTEN_PORT"] == "18090"
-    assert captured["env"]["QFW_SITE_CONFIG"] == str(_PACKAGED_SITE)
-
-
-def test_private_directory_launcher_reads_the_site_directory_for_defaults(
-        tmp_path, monkeypatch):
-    # Without a timeout the directory-service section supplies one, so it
-    # is read, and what it references has to resolve.
-    captured = _capture_directory_start(monkeypatch)
-    monkeypatch.delenv("QFW_SHARED_ROOT", raising=False)
-    arguments = [
-        "--site-config", str(_PACKAGED_SITE),
-        "--run-dir", str(tmp_path / "run"),
-        "--name", "qfw-site-dirsvc",
-        "--host", "127.0.0.1",
-        "--listen-port", "18090",
-    ]
-
-    with pytest.raises(ValueError, match="QFW_SHARED_ROOT"):
-        process_launcher.start_directory(arguments)
-
-    monkeypatch.setenv("QFW_SHARED_ROOT", str(tmp_path / "shared"))
-    assert process_launcher.start_directory(arguments) == 0
-    assert captured["timeout"] == 300
-
-
-def test_private_qpm_launcher_serves_its_module(tmp_path, monkeypatch):
-    manifest_path = tmp_path / "site-services.yaml"
-    manifest_path.write_text(
-        "\n".join([
-            "services:",
-            "  - name: fake-iqm",
-            "    module: svc_fake_iqm_qpm",
-            "    credential-mode: no-secret",
-            "    host: 127.0.0.1",
-            "",
-        ]),
-        encoding="utf-8",
-    )
-    site_path = tmp_path / "site.yaml"
-    site_path.write_text(
-        "\n".join([
-            "directory-service:",
-            "  endpoint: 127.0.0.1:8090",
-            "service:",
-            f"  manifest: {manifest_path}",
-            "",
-        ]),
-        encoding="utf-8",
-    )
-    captured = {}
-
-    def fake_start(name, env, role, *args):
-        captured["env"] = dict(env)
-        captured["role"] = role
-        return 0
-
-    monkeypatch.setenv("QFW_SERVICE_SCOPE", "site")
-    monkeypatch.delenv("DEFW2_ADDRESS", raising=False)
-    monkeypatch.setattr(
-        process_launcher, "_start_defw_owned_process", fake_start)
-
-    rc = process_launcher.start_qpm([
-        "--service-id", "fake-iqm",
-        "--site-config", str(site_path),
-        "--run-dir", str(tmp_path / "run"),
-        "--listen-port", "18290",
-    ])
-
-    assert rc == 0
-    # DEFw serves the QPM's module.
-    assert captured["role"] == ("qpm", "svc_fake_iqm_qpm")
-    assert captured["env"]["DEFW2_ADDRESS"] == "ofi+tcp://127.0.0.1:18290"
-    # The directory comes from the parent tuple.
-    assert captured["env"]["DEFW_PARENT_HOSTNAME"] == "127.0.0.1"
-    assert captured["env"]["DEFW_PARENT_PORT"] == "8090"
-
-
-def test_private_qpm_launcher_binds_to_this_node_when_no_host_is_named(
-        tmp_path, monkeypatch):
-    # The site manifest names no host for a QPM. A QPM bound to the
-    # fallback of 127.0.0.1 could not reach a directory on another node.
-    manifest_path = tmp_path / "site-services.yaml"
-    manifest_path.write_text(
-        "\n".join([
-            "services:",
-            "  - name: nwqsim",
-            "    module: svc_nwqsim_qpm",
-            "    credential-mode: no-secret",
-            "    listen-port: 18494",
-            "",
-        ]),
-        encoding="utf-8",
-    )
-    site_path = tmp_path / "site.yaml"
-    site_path.write_text(
-        "\n".join([
-            "directory-service:",
-            "  endpoint: dirsvc-node:8190",
-            "service:",
-            f"  manifest: {manifest_path}",
-            "",
-        ]),
-        encoding="utf-8",
-    )
-    captured = {}
-
-    def fake_start(name, env, role, *args):
-        captured["env"] = dict(env)
-        return 0
-
-    monkeypatch.setenv("QFW_SERVICE_SCOPE", "site")
-    monkeypatch.delenv("DEFW2_ADDRESS", raising=False)
-    monkeypatch.setattr(process_launcher.socket, "gethostname",
-                        lambda: "qpm-node")
-    monkeypatch.setattr(
-        process_launcher, "_start_defw_owned_process", fake_start)
-
-    rc = process_launcher.start_qpm([
-        "--service-id", "nwqsim",
-        "--site-config", str(site_path),
-        "--run-dir", str(tmp_path / "run"),
-    ])
-
-    assert rc == 0
-    assert captured["env"]["DEFW2_ADDRESS"] == "ofi+tcp://qpm-node:18494"
 
 
 def test_process_launcher_expands_site_simulator_nodes(monkeypatch):
@@ -1000,6 +740,7 @@ def test_qfw_srun_configures_application_defw_environment(
             "QFW_LOCAL_DIRSVC_NAME": "qfw-local-dirsvc",
             "DEFW_PARENT_HOSTNAME": "svc-a",
             "DEFW_PARENT_PORT": "8090",
+            "DEFW_PARENT_NAME": "qfw-local-dirsvc",
         },
     }
     (state_dir / "runtime-state.json").write_text(
@@ -1033,6 +774,7 @@ def test_qfw_srun_configures_application_defw_environment(
     ]
     assert captured["env"]["DEFW_DISABLE_DIRSVC"] == "no"
     assert captured["env"]["DEFW_AGENT_TYPE"] == "agent"
+    assert captured["env"]["DEFW_SHELL_TYPE"] == "cmdline"
     assert captured["env"]["DEFW_PARENT_ADDR"] == "10.0.0.2"
     assert captured["env"]["DEFW_LISTEN_PORT"] == "45678"
     assert captured["env"]["DEFW_LOG_DIR"] == str(
@@ -1143,6 +885,7 @@ def test_qfw_srun_configures_site_directory_defw_environment(
     assert captured["env"]["DEFW_DISABLE_DIRSVC"] == "no"
     assert captured["env"]["DEFW_PARENT_HOSTNAME"] == "svc-a"
     assert captured["env"]["DEFW_PARENT_PORT"] == "8090"
+    assert captured["env"]["DEFW_PARENT_NAME"] == "qfw-site-dirsvc"
     assert captured["env"]["DEFW_PARENT_ADDR"] == "10.0.0.3"
     assert captured["env"]["DEFW_LISTEN_PORT"] == "45679"
 
@@ -1259,10 +1002,11 @@ def test_two_sessions_of_one_user_start_their_qpms_on_one_host(
 
     def start_service(name, env, *args):
         process_launcher._require_free_defw_ports(name, env)
-        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        listener.bind(("", int(env["DEFW_LISTEN_PORT"])))
-        listener.listen(1)
-        held.append(listener)
+        for variable in ("DEFW_LISTEN_PORT", "DEFW_TELNET_PORT"):
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listener.bind(("", int(env[variable])))
+            listener.listen(1)
+            held.append(listener)
         return 0
 
     monkeypatch.setenv("QFW_SERVICE_SCOPE", "site")
@@ -1282,12 +1026,13 @@ def test_two_sessions_of_one_user_start_their_qpms_on_one_host(
                 "--site-config", str(site_path),
                 "--run-dir", str(tmp_path / session),
                 "--listen-port", str(service["listen_port"]),
+                "--telnet-port", str(service["telnet_port"]),
             ]) == 0
     finally:
         for listener in held:
             listener.close()
 
-    assert len(held) == 2
+    assert len(held) == 4
 
 
 def test_two_sessions_of_one_user_start_their_directories_on_one_host(
@@ -1297,14 +1042,15 @@ def test_two_sessions_of_one_user_start_their_directories_on_one_host(
     held = []
     ports = []
 
-    def start_service(name, env, role, pid_file, ready_file, timeout,
-                      background, dry_run, ready_payload, ready_probe):
+    def start_service(name, env, pid_file, ready_file, timeout, background,
+                      dry_run, ready_payload, ready_probe):
         process_launcher._require_free_defw_ports(name, env)
-        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        listener.bind(("", int(env["DEFW_LISTEN_PORT"])))
-        listener.listen(1)
-        held.append(listener)
-        ports.append(listener.getsockname()[1])
+        for variable in ("DEFW_LISTEN_PORT", "DEFW_TELNET_PORT"):
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listener.bind(("", int(env[variable])))
+            listener.listen(1)
+            held.append(listener)
+            ports.append(listener.getsockname()[1])
         process_launcher._write_ready(ready_file, ready_payload)
         return 0
 
@@ -1321,7 +1067,7 @@ def test_two_sessions_of_one_user_start_their_directories_on_one_host(
 
     try:
         for session, directory in planned.items():
-            assert directory["port"] == 0
+            assert (directory["port"], directory["telnet_port"]) == (0, 0)
             ready_file = tmp_path / session / "ready.json"
             assert process_launcher.start_directory([
                 "--site-config", str(site_path),
@@ -1329,15 +1075,16 @@ def test_two_sessions_of_one_user_start_their_directories_on_one_host(
                 "--name", directory["name"],
                 "--host", directory["host"],
                 "--listen-port", str(directory["port"]),
+                "--telnet-port", str(directory["telnet_port"]),
                 "--ready-file", str(ready_file),
             ]) == 0
             record = {"endpoint": directory["endpoint"]}
-            service_plane._adopt_directory_port(
+            service_plane._adopt_directory_ports(
                 directory, record, ready_file)
             endpoints.append(record["endpoint"])
     finally:
         for listener in held:
             listener.close()
 
-    assert len(set(ports)) == 2
-    assert endpoints == [f"localhost:{port}" for port in ports]
+    assert len(set(ports)) == 4
+    assert endpoints == [f"localhost:{port}" for port in ports[::2]]

@@ -18,11 +18,6 @@ application-generated runtime file. Both modes run through `qfw-srun` and call
 `qfw-teardown` even when the application fails. Do not call `qfw-deactivate`
 until the wrapper has completed.
 
-A wrapper that is stopped with `SIGTERM` or `SIGHUP` releases its reservation
-and tears down before it exits, with status 143 or 129. Send the signal to the
-wrapper's process group, as `timeout` does. A signal sent to the wrapper
-process alone takes effect only when the step it is running ends.
-
 Example scripts are quiet by default. Pass `--verbose` before the wrapper's
 positional arguments to enable shell command tracing:
 

@@ -1045,6 +1045,7 @@ def test_application_qpms_offset_a_configured_port_base_by_manifest_index(
     with runtime.open("a", encoding="utf-8") as stream:
         stream.write(f"  service-manifest: {manifest}\n")
         stream.write("  service-listen-port-base: 8290\n")
+        stream.write("  service-telnet-port-base: 8291\n")
     connection_file = tmp_path / "directory-service.json"
     connection_file.write_text(json.dumps({
         "schema": "qfw-directory-service-v1",
@@ -1085,7 +1086,9 @@ def test_application_qpms_offset_a_configured_port_base_by_manifest_index(
     )
 
     assert nwqsim["services"][0]["listen_port"] == 8290
+    assert nwqsim["services"][0]["telnet_port"] == 8291
     assert tnqvm["services"][0]["listen_port"] == 8390
+    assert tnqvm["services"][0]["telnet_port"] == 8391
 
 
 def test_application_roles_place_control_plane_on_group1_head(
@@ -1827,24 +1830,6 @@ def test_status_names_a_service_that_exited_with_its_status_and_logs(
     assert "step.log ends: srun: error: node1: task 0: Exited" in observed["error"]
     assert "defw_py.log ends: loaded svc_aer_qpm | sampling circuit cid-7" in (
         observed["error"])
-
-
-def test_status_quotes_the_defw_v2_log_of_a_service_that_exited(
-        tmp_path, processes_gone):
-    run_dir = _ended_qpm_run(tmp_path)
-    log_dir = run_dir / "services" / "aer-run1" / "logs"
-    (log_dir / "defw2_out.log").write_text(
-        "listening at ofi+tcp://sim-head:18494\n"
-        "the directory at ofi+tcp://dirsvc01:8190 did not answer\n",
-        encoding="utf-8")
-
-    observed = service_plane.status(run_dir)
-
-    assert (
-        "defw2_out.log ends: listening at ofi+tcp://sim-head:18494 | "
-        "the directory at ofi+tcp://dirsvc01:8190 did not answer"
-    ) in observed["error"]
-    assert "defw_py.log ends: loaded svc_aer_qpm" in observed["error"]
 
 
 @pytest.mark.parametrize("exit_status, ended", [

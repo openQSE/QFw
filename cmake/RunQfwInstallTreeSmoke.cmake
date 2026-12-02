@@ -231,9 +231,12 @@ foreach(custom_manifest_wrapper
 		custom_manifest_wrapper_text)
 	string(FIND "${custom_manifest_wrapper_text}" "--services-config"
 		legacy_services_config_index)
+	string(FIND "${custom_manifest_wrapper_text}" "--load-modules"
+		legacy_load_modules_index)
 	string(FIND "${custom_manifest_wrapper_text}"
 		"qfw_example_setup_local_services" local_services_helper_index)
 	if(NOT legacy_services_config_index EQUAL -1 OR
+	   NOT legacy_load_modules_index EQUAL -1 OR
 	   local_services_helper_index EQUAL -1)
 		message(FATAL_ERROR
 			"installed custom-manifest wrapper uses legacy runtime flags: "
@@ -266,7 +269,7 @@ set(qfw_run_base "${QFW_BINARY_DIR}/install-runtime-smoke")
 file(REMOVE_RECURSE "${qfw_run_base}")
 file(MAKE_DIRECTORY "${qfw_run_base}")
 set(fake_module_dir "${qfw_run_base}/fake-python")
-set(fake_service_script "${qfw_run_base}/fake_defw_service.py")
+set(fake_service_script "${qfw_run_base}/fake_defwp_service.py")
 set(plain_tcp_script "${qfw_run_base}/plain_tcp_listener.py")
 file(MAKE_DIRECTORY "${fake_module_dir}")
 file(WRITE "${fake_module_dir}/defw.py"
@@ -419,18 +422,22 @@ while running:
 sock.close()
 ")
 
-# Stand-ins for DEFw's own programs. The directory, and a QPM served with
-# --serve, run the fake service. Anything else is an application, which
-# the launcher records and then runs.
-file(WRITE "${QFW_INSTALL_PREFIX}/bin/defw2-dirsvc"
+file(WRITE "${QFW_INSTALL_PREFIX}/bin/defwp"
 "#!/usr/bin/env bash
 set -euo pipefail
-exec '${QFW_PYTHON}' '${fake_service_script}'
+if [[ \"\${1:-}\" == \"--py-version\" ]]; then
+	'${QFW_PYTHON}' -c 'import sys; print(f\"{sys.version_info[0]}.{sys.version_info[1]}.0\")'
+	exit 0
+fi
+if [[ \"\${DEFW_SHELL_TYPE:-}\" == \"daemon\" ]]; then
+	exec '${QFW_PYTHON}' '${fake_service_script}'
+fi
+exit 0
 ")
-file(WRITE "${QFW_INSTALL_PREFIX}/bin/defw2-python"
+file(WRITE "${QFW_INSTALL_PREFIX}/bin/defwp-wrapper"
 "#!/usr/bin/env bash
 set -euo pipefail
-if [[ \"\${1:-}\" == \"--serve\" ]]; then
+if [[ \"\${DEFW_SHELL_TYPE:-}\" == \"daemon\" ]]; then
 	exec '${QFW_PYTHON}' '${fake_service_script}'
 fi
 if [[ -n \"\${DEFW_APP_SMOKE_OUTPUT:-}\" ]]; then
@@ -442,8 +449,8 @@ fi
 exec '${QFW_PYTHON}' \"\$@\"
 ")
 file(CHMOD
-	"${QFW_INSTALL_PREFIX}/bin/defw2-dirsvc"
-	"${QFW_INSTALL_PREFIX}/bin/defw2-python"
+	"${QFW_INSTALL_PREFIX}/bin/defwp"
+	"${QFW_INSTALL_PREFIX}/bin/defwp-wrapper"
 	PERMISSIONS
 		OWNER_READ OWNER_WRITE OWNER_EXECUTE
 		GROUP_READ GROUP_EXECUTE
@@ -453,6 +460,7 @@ execute_process(
 	COMMAND "${QFW_BASH}" -c
 		"set -e
 		export PS1='original> '
+		export DEFW_LOAD_NO_INIT=api_existing_helper
 		unset MANPATH
 		source '${QFW_INSTALL_PREFIX}/bin/qfw-activate'
 		test \"\${PS1}\" = '(qfw) original> '
@@ -464,15 +472,18 @@ execute_process(
 		test \"\${QFW_SHARE_DIR}\" = '${QFW_INSTALL_PREFIX}/share/qfw'
 		test \"\${MANPATH}\" = '${qfw_man_root}:'
 		test \"\${DEFW_PREFIX}\" = '${QFW_INSTALL_PREFIX}'
+		test \"\${DEFW_LOAD_NO_INIT}\" = 'api_existing_helper,api_qpm_common'
 		command -v qfw-setup >/dev/null
 		command -v qfw-status >/dev/null
 		command -v qfw-dir-svc >/dev/null
 		command -v qfw-qpm-svc >/dev/null
-		'${QFW_PYTHON}' -c 'import defw_util, cdefw_global, qfw_runtime, qfw_telemetry, importlib.util; assert importlib.util.find_spec(\"qfw_qiskit\") is not None; assert importlib.util.find_spec(\"qfw_pulser\") is not None'
+		export DEFW_ONLY_LOAD_MODULE=api_qpm_common
+		'${QFW_PYTHON}' -c 'import defw, qfw_runtime, qfw_telemetry, importlib.util; assert importlib.util.find_spec(\"qfw_qiskit\") is not None; assert importlib.util.find_spec(\"qfw_pulser\") is not None'
 		qfw-deactivate
 		test \"\${PS1}\" = 'original> '
 		test -z \"\${QFW_PREFIX+x}\"
-		test -z \"\${MANPATH+x}\""
+		test -z \"\${MANPATH+x}\"
+		test \"\${DEFW_LOAD_NO_INIT}\" = api_existing_helper"
 	RESULT_VARIABLE activation_rc)
 	if(NOT activation_rc EQUAL 0)
 		message(FATAL_ERROR "QFw install activation smoke failed")
@@ -876,6 +887,7 @@ file(WRITE "${service_manifest}"
 "services:
   - name: smoke-qpm
     module: svc_nwqsim_qpm
+    load-modules: svc_nwqsim_qpm
     credential-mode: no-secret
     listen-port: ${service_port}
     provider-launch:
