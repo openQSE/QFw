@@ -123,6 +123,16 @@ qfw_example_begin() {
 	unset QFW_RUN_TMP_PATH
 	export QFW_EXAMPLE_NAME
 	trap 'qfw_example_exit "$?"' EXIT
+	# SIGTERM and SIGHUP end the script through that trap. Left to itself
+	# bash runs the EXIT trap for one such signal, but ends at once, the
+	# trap unrun or cut short, when the signal comes a second time, and
+	# timeout(1) signals its command and then that command's process
+	# group. A trapped signal waits for the command in hand to end, so the
+	# driver has released its reservation before the teardown starts. It
+	# also means that a signal sent to this script alone, and not to its
+	# process group, takes effect only then.
+	trap 'exit 143' TERM
+	trap 'exit 129' HUP
 	qfw_example_emit "start" "running" 0 0
 }
 
@@ -410,9 +420,16 @@ qfw_example_teardown_args() {
 	esac
 }
 
+# A teardown is not to be cut short by the signal that asked for it coming
+# again. Ignored, the signal does not reach qfw-teardown either.
+qfw_example_hold_signals() {
+	trap '' TERM HUP
+}
+
 qfw_example_teardown() {
 	if [[ "${QFW_EXAMPLE_SETUP_STARTED:-0}" == "1" &&
 	      "${QFW_EXAMPLE_TEARDOWN_DONE:-0}" == "0" ]]; then
+		qfw_example_hold_signals
 		QFW_EXAMPLE_TEARDOWN_DONE=1
 		qfw_example_archive_runtime_logs
 		qfw_example_teardown_args
@@ -429,6 +446,7 @@ qfw_example_exit() {
 
 qfw_example_finish() {
 	trap - EXIT
+	qfw_example_hold_signals
 	local rc="$1"
 	local teardown_rc=0
 	if [[ "${QFW_EXAMPLE_SETUP_STARTED:-0}" == "1" &&
