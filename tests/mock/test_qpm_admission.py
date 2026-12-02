@@ -758,6 +758,99 @@ def test_admission_decision_kinds_are_structured(monkeypatch):
 		assert "reason" in decision
 
 
+class _NativeRequest:
+	def __init__(self, **values):
+		self.values = values
+
+	def close(self):
+		return None
+
+
+class NativeAdmissionContext:
+	"""A context with no Python handlers, so requests take the native
+	path. Like qhw-admission, it fails a request whose walltime leaves no
+	quantum budget."""
+
+	def __init__(self):
+		self.calls = []
+
+	def _call(self, api, native_request, answer):
+		values = native_request.values
+		reserved = values["classical_runtime_ns"] + values["overhead_ns"]
+		if values["walltime_ns"] <= reserved:
+			raise RuntimeError(
+				f"qhw_adm_{api} failed: admission evaluation failed")
+		self.calls.append((api, values))
+		return answer
+
+	def evaluate(self, native_request):
+		return self._call("evaluate", native_request, {
+			"status": "accepted", "reservation_id": 0})
+
+	def reserve(self, native_request):
+		return self._call("reserve", native_request, {
+			"status": "accepted", "reservation_id": 9})
+
+
+def _fake_qhw_admission(monkeypatch):
+	module = types.SimpleNamespace(
+		AdmissionRequest=_NativeRequest,
+		QtaskClass=lambda **values: values,
+		WORKLOAD_QUANTUM_JOB=1,
+		WORKLOAD_HYBRID_JOB=2)
+	monkeypatch.setattr(
+		qpm_admission, "_import_qhw_admission", lambda: module)
+
+
+_NATIVE_REQUEST = {
+	"request_id": 5,
+	"device_id": 1,
+	"user_id": 2,
+	"job_id": 3,
+	"scope_id": 0,
+	"workload_kind": "quantum",
+	"task_class": {},
+}
+
+
+@pytest.mark.parametrize("api", ("evaluate", "reserve"))
+@pytest.mark.parametrize("fields, words", (
+	({}, "walltime_ns is required"),
+	({"walltime_ns": 0}, "walltime_ns is required"),
+	({"walltime_ns": None}, "walltime_ns is required"),
+	({"walltime_ns": 5, "classical_runtime_ns": 3, "overhead_ns": 2},
+	 "walltime_ns 5 leaves no quantum budget"),
+))
+def test_native_admission_refuses_a_walltime_with_no_quantum_budget(
+		monkeypatch, api, fields, words):
+	_fake_qhw_admission(monkeypatch)
+	context = NativeAdmissionContext()
+
+	decision = getattr(qpm_admission, api + "_request")(
+		context, dict(_NATIVE_REQUEST, **fields))
+
+	assert decision["status"] == "rejected"
+	assert decision["reason"] == "invalid-walltime"
+	assert words in decision["message"]
+	assert decision["request_id"] == 5
+	assert context.calls == []
+
+
+@pytest.mark.parametrize("api", ("evaluate", "reserve"))
+def test_native_admission_passes_a_walltime_with_budget_to_qhw(
+		monkeypatch, api):
+	_fake_qhw_admission(monkeypatch)
+	context = NativeAdmissionContext()
+
+	decision = getattr(qpm_admission, api + "_request")(
+		context, dict(_NATIVE_REQUEST, walltime_ns=6,
+			      classical_runtime_ns=3, overhead_ns=2))
+
+	assert decision["status"] == "accepted"
+	assert [call for call, _ in context.calls] == [api]
+	assert context.calls[0][1]["walltime_ns"] == 6
+
+
 def test_policy_configuration_reaches_admission_context(monkeypatch):
 	_setup(monkeypatch)
 	qpm = AdmissionQPM()
