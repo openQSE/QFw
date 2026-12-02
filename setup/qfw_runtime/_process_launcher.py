@@ -80,6 +80,7 @@ def start_directory(argv):
     parser.add_argument("--name")
     parser.add_argument("--host")
     parser.add_argument("--listen-port", type=int)
+    parser.add_argument("--telnet-port", type=int, default=8091)
     parser.add_argument("--timeout", type=int)
     parser.add_argument("--pid-file")
     parser.add_argument("--ready-file")
@@ -87,16 +88,7 @@ def start_directory(argv):
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
-    # The site's directory-service section stands in for whatever the
-    # caller left out of a name, a host, a port and a startup timeout.
-    # qfw-setup starts an application's own directory with all four, and
-    # the section is then not read. It describes the site's directory, and
-    # resolving it takes what only a site run has, such as the shared root
-    # its connection file sits under.
-    caller_chose_everything = bool(
-        args.name and args.host and
-        args.listen_port is not None and args.timeout is not None)
-    use_site_defaults = not caller_chose_everything and bool(
+    use_site_defaults = bool(
         args.site_config or not (args.name and args.listen_port is not None))
     site_path = (
         qfw_config.resolve_site_config(args.site_config)
@@ -111,7 +103,8 @@ def start_directory(argv):
     dirsvc_port = (
         args.listen_port if args.listen_port is not None else
         site_dir.get("listen_port") or site_port or 8090
-    ) or _unused_tcp_port()
+    ) or _unused_tcp_port(())
+    telnet_port = args.telnet_port or _unused_tcp_port((dirsvc_port,))
     startup_timeout = (
         args.timeout if args.timeout is not None else
         int(site_dir.get("connect_timeout_seconds", 40))
@@ -131,9 +124,14 @@ def start_directory(argv):
     env.update({
         "DEFW_AGENT_NAME": dirsvc_name,
         "DEFW_LISTEN_PORT": str(dirsvc_port),
+        "DEFW_TELNET_PORT": str(telnet_port),
+        "DEFW_ONLY_LOAD_MODULE": "svc_dirsvc",
+        "DEFW_LOAD_NO_INIT": "",
+        "DEFW_SHELL_TYPE": "daemon",
         "DEFW_AGENT_TYPE": "dirsvc",
         "DEFW_PARENT_HOSTNAME": dirsvc_host,
         "DEFW_PARENT_PORT": str(dirsvc_port),
+        "DEFW_PARENT_NAME": dirsvc_name,
         "DEFW_LOG_LEVEL": _service_log_level(dirsvc_name),
         "DEFW_DISABLE_DIRSVC": "yes",
         "DEFW_LOG_DIR": str(log_dir),
@@ -142,12 +140,9 @@ def start_directory(argv):
     if args.site_config:
         env["QFW_SITE_CONFIG"] = str(qfw_config.resolve_site_config(
             args.site_config))
-    env["DEFW2_ADDRESS"] = _defw2_listen_address(
-        env, dirsvc_host, dirsvc_port)
     return _start_defw_owned_process(
         dirsvc_name,
         env,
-        ("directory", None),
         pid_file,
         ready_file,
         startup_timeout,
@@ -158,6 +153,7 @@ def start_directory(argv):
             "name": dirsvc_name,
             "endpoint": endpoint,
             "listen_port": dirsvc_port,
+            "telnet_port": telnet_port,
             "startup_timeout": startup_timeout,
         },
         lambda: _tcp_endpoint_ready(endpoint),
@@ -170,6 +166,7 @@ def start_qpm(argv):
     parser.add_argument("--manifest-service-name")
     parser.add_argument("--site-config")
     parser.add_argument("--module")
+    parser.add_argument("--load-modules")
     parser.add_argument(
         "--operation-mode",
         choices=("long-running", "qfw-managed"),
@@ -177,6 +174,7 @@ def start_qpm(argv):
     )
     parser.add_argument("--run-dir")
     parser.add_argument("--listen-port", type=int, default=8290)
+    parser.add_argument("--telnet-port", type=int, default=8291)
     parser.add_argument("--timeout", type=int)
     parser.add_argument("--pid-file")
     parser.add_argument("--ready-file")
@@ -218,6 +216,7 @@ def start_qpm(argv):
     module = args.module or service.get("module")
     if not module:
         raise SystemExit("qfw-qpm-svc requires --module or a manifest entry")
+    load_modules = args.load_modules or service.get("load-modules") or module
     credential_mode = str(service.get("credential-mode") or "").strip()
     operation_mode = service.get("operation-mode", args.operation_mode)
     dirsvc_endpoint = (
@@ -244,7 +243,9 @@ def start_qpm(argv):
     service_host = str(service.get(
         "bind-host", service.get("host", target or "127.0.0.1")))
     service_port = int(service.get("listen-port", args.listen_port)) or (
-        _unused_tcp_port())
+        _unused_tcp_port(()))
+    telnet_port = int(service.get("telnet-port", args.telnet_port)) or (
+        _unused_tcp_port((service_port,)))
     assigned_hosts = (
         os.environ.get("QFW_SERVICE_ASSIGNED_HOSTS") or
         _resolve_host_policy(service.get("assigned-hosts"), allocation)
@@ -255,9 +256,14 @@ def start_qpm(argv):
     env.update({
         "DEFW_AGENT_NAME": service_id,
         "DEFW_LISTEN_PORT": str(service_port),
+        "DEFW_TELNET_PORT": str(telnet_port),
+        "DEFW_ONLY_LOAD_MODULE": load_modules,
+        "DEFW_LOAD_NO_INIT": "",
+        "DEFW_SHELL_TYPE": "daemon",
         "DEFW_AGENT_TYPE": service.get("agent-type", "service"),
         "DEFW_PARENT_HOSTNAME": dirsvc_host,
         "DEFW_PARENT_PORT": str(dirsvc_port),
+        "DEFW_PARENT_NAME": dirsvc_name,
         "DEFW_LOG_LEVEL": _service_log_level(service_id, service),
         "DEFW_DISABLE_DIRSVC": "no",
         "DEFW_LOG_DIR": str(log_dir),
@@ -302,18 +308,9 @@ def start_qpm(argv):
         except Exception as exc:
             raise SystemExit(str(exc)) from exc
     env["QFW_SITE_CONFIG"] = str(site_config_path)
-    # A DEFw process listens where it is told, and one bound to loopback
-    # cannot reach the directory on another node. So with no host named it
-    # binds this node's own name, and not service_host's fallback of
-    # 127.0.0.1.
-    bind_host = str(service.get("bind-host") or service.get("host") or
-                    target or socket.gethostname())
-    env["DEFW2_ADDRESS"] = _defw2_listen_address(
-        env, bind_host, service_port)
     return _start_defw_owned_process(
         service_id,
         env,
-        ("qpm", module),
         pid_file,
         ready_file,
         startup_timeout,
@@ -333,39 +330,8 @@ def start_qpm(argv):
         lambda: _service_ready(service_ready_file),
     )
 
-
-def _defw_command(env, role):
-    """What starts a DEFw-owned process.
-
-    The directory is DEFw's own program, defw2-dirsvc. A QPM is its service
-    module, served by defw-python --serve.
-    """
-    kind, module = role
-    if kind == "directory":
-        return [str(_command_path("defw2-dirsvc", env=env))]
-    return [str(_command_path("defw-python", env=env)), "--serve", module]
-
-
-def _defw2_listen_address(env, host, port):
-    """Where a DEFw process listens: ofi+tcp on its host and port, unless
-    the caller chose another transport with a DEFW2_ADDRESS that names no
-    endpoint, such as na+sm://.
-
-    A port alone binds one interface of Mercury's choosing, which a client
-    that was given the host cannot always reach, and every QFw process finds
-    the directory from that host and port. A DEFW2_ADDRESS that names an
-    endpoint is some other process's address, inherited, and is not a
-    choice of transport (openQSE/QFw#187).
-    """
-    transport = env.get(qfw_config.DEFW2_ADDRESS_ENV)
-    if transport and not qfw_config.defw2_address_names_endpoint(transport):
-        return transport
-    return f"ofi+tcp://{host}:{port}"
-
-
-def _start_defw_owned_process(name, env, role, pid_file, ready_file,
-                              timeout, background, dry_run, ready_payload,
-                              ready_probe):
+def _start_defw_owned_process(name, env, pid_file, ready_file, timeout,
+                              background, dry_run, ready_payload, ready_probe):
     if dry_run or env.get("QFW_STARTUP_DRY_RUN") == "1":
         pid_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
         _write_ready(ready_file, ready_payload)
@@ -374,13 +340,13 @@ def _start_defw_owned_process(name, env, role, pid_file, ready_file,
     _require_free_defw_ports(name, env)
     qfw_process_state.stop_request_path(pid_file).unlink(missing_ok=True)
     qfw_process_state.exit_status_path(pid_file).unlink(missing_ok=True)
-    command = _defw_command(env, role)
+    defw_python = _command_path("defw-python", env=env)
     stdout_log = _open_process_log(env, name, "stdout")
     stderr_log = _open_process_log(env, name, "stderr")
     stderr_path = Path(stderr_log.name)
     try:
         process = subprocess.Popen(
-            command,
+            [str(defw_python), "-d", "-x"],
             env=env,
             start_new_session=True,
             stdout=stdout_log,
@@ -405,20 +371,26 @@ def _start_defw_owned_process(name, env, role, pid_file, ready_file,
 
 
 def _require_free_defw_ports(name, env):
-    # A service left over from an earlier run still holds its port, and a
+    # A service left over from an earlier run still holds its ports, and a
     # new DEFw process would only exit during startup. Name the port instead.
-    port = int(env.get("DEFW_LISTEN_PORT") or 0)
-    if port > 0 and not _tcp_port_free(port):
-        raise RuntimeError(
-            f"{name} cannot start: listen port {port} is already in use "
-            f"on {socket.gethostname()}, possibly by a service left over "
-            "from an earlier run")
+    for variable, label in (
+            ("DEFW_LISTEN_PORT", "listen"),
+            ("DEFW_TELNET_PORT", "telnet")):
+        port = int(env.get(variable) or 0)
+        if port > 0 and not _tcp_port_free(port):
+            raise RuntimeError(
+                f"{name} cannot start: {label} port {port} is already in use "
+                f"on {socket.gethostname()}, possibly by a service left over "
+                "from an earlier run")
 
 
-def _unused_tcp_port():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("", 0))
-        return int(sock.getsockname()[1])
+def _unused_tcp_port(taken):
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("", 0))
+            port = int(sock.getsockname()[1])
+        if port not in taken:
+            return port
 
 
 def _tcp_port_free(port):
@@ -553,6 +525,7 @@ def _resolve_service(args, site_service):
         return ({
             "name": args.service_id,
             "module": args.module,
+            "load-modules": args.load_modules or args.module,
             "operation-mode": args.operation_mode,
         }, qfw_config.resolve_path(manifest) if manifest else None)
 

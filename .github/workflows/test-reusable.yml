@@ -9,16 +9,12 @@
 #   - ci-mock: pytest tests under tests/mock
 #   - ci-qdmi: tests/qiskit, against the released provider adapters
 #   - ci-pulser: the Pulser client against released Pulser
-#   - ci-qblox: the Qblox service against the released Qblox stack
 #   - ci-resolve: the requirements files resolve together with overrides
-#   - ci-build: QFw built with its bundled DEFw, the CMake smoke tests, and
-#     one circuit run through a directory service and a QPM
 #
-# Note: ci-build's run of the fake IQM example is the one integration test
-# here. It starts a directory service and a QPM on the runner and sends a
-# circuit through them. The others need PRTE, simulator binaries or more
-# than one node, and are run manually or on dedicated hardware. When
-# self-hosted runners or a containerized stack become available, add
+# Note: QFw integration tests require a running distributed framework
+# (PRTE, DEFw, QPM services, simulator binaries) and cannot run on standard
+# GitHub Actions runners. They are run manually or on dedicated hardware.
+# When self-hosted runners or a containerized stack become available, add
 # integration test steps here.
 #
 # To modify CI behavior for PRs vs main vs release, edit the caller workflows.
@@ -86,70 +82,6 @@ jobs:
           --override setup/overrides.txt \
           setup/build-requirements.txt setup/requirements.txt \
           -o "$RUNNER_TEMP/resolved.txt"
-
-  ci-build:
-    name: ci-build (bundled DEFw)
-    # Not ubuntu-latest: the cached Mochi stack below is built against this
-    # release's libraries, and its key does not name the release.
-    runs-on: ubuntu-24.04
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        submodules: recursive  # DEFw and the qhw libraries are built
-    - uses: actions/setup-python@v5
-      with:
-        python-version: '3.12'
-    - name: Install what the builds need
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends \
-          build-essential cmake pkg-config curl bzip2 libjson-c-dev uuid-dev
-    # DEFw needs Margo, and no runner image has it. DEFw's own script builds
-    # the stack DEFw is tested on, and the cache key is made from that
-    # script, so a DEFw pin that changes it rebuilds the stack.
-    - name: Restore the Mochi stack
-      id: mochi
-      uses: actions/cache/restore@v4
-      with:
-        path: ~/mochi
-        key: mochi-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('DEFw/.github/scripts/build-mochi.sh') }}
-    - name: Build the Mochi stack
-      if: steps.mochi.outputs.cache-hit != 'true'
-      run: DEFw/.github/scripts/build-mochi.sh "$HOME/mochi"
-    - name: Save the Mochi stack
-      if: steps.mochi.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v4
-      with:
-        path: ~/mochi
-        key: ${{ steps.mochi.outputs.cache-primary-key }}
-    - name: Install what the build needs from Python
-      # cffi needs setuptools on Python 3.12. SWIG comes from PyPI because
-      # the 4.2.0 that Ubuntu 24.04 ships rejects qhw-scheduler's header, an
-      # enum value written with UINT64_C. 4.3.0 is what QFw-SLURM-Cluster's
-      # image builds with.
-      run: python -m pip install -r setup/build-requirements.txt setuptools swig==4.3.0
-    - name: Configure
-      run: |
-        export PKG_CONFIG_PATH="$HOME/mochi/lib/pkgconfig"
-        cmake -S . -B build -DQFW_BUILD_BUNDLED_DEFW=ON \
-          -DPython3_EXECUTABLE="$(command -v python)"
-    - name: Build
-      run: cmake --build build --parallel "$(nproc)"
-    - name: Run the CMake smoke tests
-      run: ctest --test-dir build --output-on-failure -R '^qfw_'
-    - name: Install what the fake IQM example needs from Python
-      # Qiskit, for the application, and the NumPy it brings. PyYAML and
-      # cffi are here already, from the build. All of setup/requirements.txt
-      # would bring every provider's SDK, and this run reaches no provider.
-      run: python -m pip install -c setup/requirements.txt qiskit
-    - name: Run a circuit through a directory service and a QPM
-      # The smoke tests above put stand-ins where DEFw's programs go. This
-      # runs the programs themselves, from an install. The script stops a
-      # run that hangs after five minutes, and prints the services' logs.
-      timeout-minutes: 10
-      run: |
-        cmake --install build --prefix "$RUNNER_TEMP/qfw"
-        bash .github/scripts/ci-fake-iqm.sh "$RUNNER_TEMP/qfw"
 
   ci-pulser:
     name: ci-pulser (released Pulser)

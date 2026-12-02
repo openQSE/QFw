@@ -18,16 +18,6 @@ application-owned QPM, runs the test, and tears down its runtime. Site mode
 uses the installed site-only runtime and connects to an existing site-owned
 QPM. Application teardown does not stop site services.
 .PP
-A wrapper that is stopped with
-.B SIGTERM
-or
-.B SIGHUP
-releases its reservation and tears down its runtime before it exits, with
-status 143 or 129. Send the signal to the wrapper's process group, as
-.BR timeout (1)
-does. A signal sent to the wrapper process alone takes effect only when the
-step it is running ends.
-.PP
 The activated
 .B QFW_SITE_CONFIG
 supplies site connection information. The

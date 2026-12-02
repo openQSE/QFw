@@ -31,11 +31,9 @@ from qfw_runtime import config as qfw_config
 from qfw_runtime import _process_launcher as process_launcher
 
 
-# What importing DEFw v1 left in a Prefect worker's environment, as recorded
-# in openQSE/QFw#187, less the three variables DEFw no longer has
-# (DEFW_PARENT_NAME, DEFW_SHELL_TYPE and DEFW_TELNET_PORT), plus the
-# installation paths and log levels that qfw-activate and the job script
-# set.
+# What importing DEFw left in a Prefect worker's environment, as recorded in
+# openQSE/QFw#187, plus the installation paths and log levels that
+# qfw-activate and the job script set.
 DEFW_IMPORT_PLACEHOLDERS = {
     "DEFW_AGENT_NAME": "defw_python_58dccf81",
     "DEFW_AGENT_TYPE": "agent",
@@ -44,20 +42,19 @@ DEFW_IMPORT_PLACEHOLDERS = {
     "DEFW_LOG_DIR": "/tmp/defw_python_58dccf81",
     "DEFW_PARENT_ADDR": "0.0.0.0",
     "DEFW_PARENT_HOSTNAME": "None",
+    "DEFW_PARENT_NAME": "None",
     "DEFW_PARENT_PORT": "0",
+    "DEFW_SHELL_TYPE": "cmdline",
+    "DEFW_TELNET_PORT": "0",
 }
 CALLER_SETTINGS = {
     "DEFW_LOG_LEVEL": "error",
     "DEFW_PY_LOGLEVEL": "critical",
     "DEFW_EXTERNAL_SERVICES_PATH": "/opt/openqse/qfw/lib/qfw/services",
     "DEFW_EXTERNAL_SERVICE_APIS_PATH": "/opt/openqse/qfw/lib/qfw/service-apis",
+    "DEFW_LOAD_NO_INIT": "api_qpm_common",
     "QFW_SITE_CONFIG": "/etc/openqse/qfw/site.yaml",
     "QFW_RESERVATIONS": '[["nwqsim","5"]]',
-}
-# What a process that QFw started carries, and a directory named by hand.
-DEFW2_PROCESS = {
-    "DEFW2_ADDRESS": "ofi+tcp://qpm01:18494",
-    "DEFW2_DIRSVC": "ofi+tcp://dirsvc01:8190",
 }
 # A submitter inside a QFw run with an allocation-local directory.
 OTHER_RUN = {
@@ -138,13 +135,15 @@ def test_qfw_srun_ignores_defw_placeholders_from_an_importer(
 
     assert env["DEFW_PARENT_HOSTNAME"] == "slurmctld"
     assert env["DEFW_PARENT_PORT"] == "8090"
+    assert env["DEFW_PARENT_NAME"] == "qfw-site-dirsvc"
     assert env["DEFW_PARENT_ADDR"] == "10.0.0.4"
     assert env["DEFW_DISABLE_DIRSVC"] == "no"
     assert env["DEFW_LISTEN_PORT"] == "45680"
     assert env["DEFW_LOG_DIR"] == str(run_dir / "application" / "logs")
     # DEFw names the application itself instead of reusing the submitter's
-    # agent name.
+    # agent name, and no inherited port reaches it.
     assert "DEFW_AGENT_NAME" not in env
+    assert "DEFW_TELNET_PORT" not in env
     for name, value in CALLER_SETTINGS.items():
         assert env[name] == value
 
@@ -266,6 +265,7 @@ def test_qfw_srun_keeps_the_directory_of_a_job_local_run(
             "QFW_LOCAL_DIRSVC_NAME": "qfw-local-dirsvc",
             "DEFW_PARENT_HOSTNAME": "c2",
             "DEFW_PARENT_PORT": "41000",
+            "DEFW_PARENT_NAME": "qfw-local-dirsvc",
             "DEFW_DISABLE_DIRSVC": "no",
         },
     })
@@ -276,6 +276,7 @@ def test_qfw_srun_keeps_the_directory_of_a_job_local_run(
 
     assert env["DEFW_PARENT_HOSTNAME"] == "c2"
     assert env["DEFW_PARENT_PORT"] == "41000"
+    assert env["DEFW_PARENT_NAME"] == "qfw-local-dirsvc"
     assert env["QFW_LOCAL_DIRSVC_ENDPOINT"] == "c2:41000"
 
 
@@ -293,39 +294,6 @@ def test_qfw_setup_discards_another_process_and_another_run():
         "QFW_RUN_BASE_DIR": "/workspace/qfw-runs/job-42",
         "QFW_QPM_RESOLVER_SCOPE_ORDER": "site",
     }
-
-
-def test_qfw_setup_discards_another_v2_process():
-    environ = {**DEFW2_PROCESS, **CALLER_SETTINGS, "DEFW2_RPC_THREADS": "4"}
-
-    qfw_config.discard_inherited_environment(environ)
-
-    assert environ == {**CALLER_SETTINGS, "DEFW2_RPC_THREADS": "4"}
-
-
-@pytest.mark.parametrize("transport", ["na+sm://", "ofi+cxi://", "ofi+tcp://"])
-def test_qfw_setup_keeps_a_callers_choice_of_v2_transport(transport):
-    environ = {"DEFW2_ADDRESS": transport}
-
-    qfw_config.discard_inherited_environment(environ)
-
-    assert environ == {"DEFW2_ADDRESS": transport}
-
-
-def test_qfw_srun_ignores_another_v2_process(tmp_path, monkeypatch):
-    run_dir = tmp_path / "run"
-    _site_only_state(run_dir)
-    _set_environment(
-        monkeypatch, DEFW2_PROCESS,
-        {"SLURM_JOB_ID": "42", "SLURM_JOB_NODELIST": "c1"})
-
-    env = _capture_qfw_srun(monkeypatch, run_dir)["env"]
-
-    # The application finds this run's directory and listens where DEFw
-    # puts it, not at the submitter's directory or address.
-    assert "DEFW2_DIRSVC" not in env
-    assert "DEFW2_ADDRESS" not in env
-    assert env["DEFW_PARENT_HOSTNAME"] == "slurmctld"
 
 
 def test_qfw_setup_keeps_a_caller_supplied_run_id():

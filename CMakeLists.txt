@@ -108,16 +108,14 @@ add_custom_target(qfw_external_runtime ALL
 # Where the build found libfabric, for qfw-activate to put on
 # LD_LIBRARY_PATH.
 #
-# DEFw v1's library linked libfabric and installed with an RPATH of $ORIGIN
-# alone, so libfabric stayed resolvable only through the environment. That
-# is enough in a shell that already has it, and not enough anywhere else:
-# sshd builds a fresh environment, so a remote command gets PATH, HOME and
-# little else. QFw-SLURM-Cluster's qfw-site-services drives every site
-# service over ssh and sources this script as the whole of its setup, and
-# its services died at load with "libfabric.so.1: cannot open shared object
-# file". DEFw v2 reaches libfabric through Mercury, by RPATH where Mochi
-# was built with one. The directory is still recorded for a Mochi that was
-# not.
+# DEFw links libfabric when pkg-config finds it, and its libraries install with
+# an RPATH of $ORIGIN alone, so libfabric stays resolvable only through the
+# environment. That is enough in a shell that already has it, and not enough
+# anywhere else: sshd builds a fresh environment, so a remote command gets
+# PATH, HOME and little else. QFw-SLURM-Cluster's qfw-site-services drives
+# every site service over ssh and sources this script as the whole of its
+# setup, and its services died at load with "libfabric.so.1: cannot open
+# shared object file" the moment DEFw started linking libfabric.
 #
 # Activating an install should be enough to run it, so record the directory
 # here rather than leaving each caller to know it.
@@ -287,25 +285,12 @@ install(DIRECTORY "${QFW_EXTERNAL_STAGE_DIR}/"
 	DESTINATION "."
 	USE_SOURCE_PERMISSIONS)
 
-# QFw runs on DEFw v2, which is what the bundled DEFw builds. It installs
-# its directory, its launcher and the defw2 package. The package goes where
-# QFw's own Python goes, which qfw-activate already puts on the path. It
-# needs Margo, found through pkg-config.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/DEFw/python/config/defw_generic.yaml")
+	install(FILES DEFw/python/config/defw_generic.yaml
+		DESTINATION "${CMAKE_INSTALL_DATADIR}/defw/config")
+endif()
+
 if(QFW_BUILD_BUNDLED_DEFW)
-	# DEFw builds its Python binding only when cffi is there to build it,
-	# and installs the rest without it. QFw cannot run on that, so stop here.
-	execute_process(
-		COMMAND "${Python3_EXECUTABLE}" -c "import cffi"
-		RESULT_VARIABLE QFW_CFFI_MISSING
-		OUTPUT_QUIET ERROR_QUIET)
-	if(NOT QFW_CFFI_MISSING EQUAL 0)
-		message(FATAL_ERROR
-			"QFw runs on DEFw v2, whose Python binding needs cffi, and "
-			"${Python3_EXECUTABLE} cannot import it. Install "
-			"setup/build-requirements.txt into that Python's environment.")
-	endif()
-	set(DEFW2_PYTHON_INSTALL_DIR "${QFW_PYTHON_INSTALL_DIR}" CACHE STRING
-		"Where the defw2 Python package installs, under the prefix" FORCE)
 	add_subdirectory(DEFw)
 endif()
 

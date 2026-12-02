@@ -2,35 +2,6 @@
 
 **Status:** draft
 
-**DEFw v2, November 2026:** QFw now runs on DEFw v2 only, and DEFw v1 has been
-removed. This document was written for v1 and still describes it in these
-places:
-
-- [Design Context](#design-context) names `DEFw/python/infra/defw.py` and
-  `DEFw/python/services/svc_dirsvc/svc_dirsvc.py`. Both were v1's. DEFw's
-  `defw2.compat` package now provides `connect_to_binding()`, and the
-  directory service is DEFw's C program, `defw2-dirsvc`.
-- [Build And Installation Model](#build-and-installation-model),
-  [Installation And Runtime Startup Model](#installation-and-runtime-startup-model)
-  and the tables of environment variables list `lib/libdefw.so`,
-  `defw_generic.yaml` and `DEFW_CONFIG_PATH`. None of them exists any more. An
-  installation has `lib/libdefw2.so`, `bin/defw2-dirsvc`, `bin/defw2-python`
-  and the `defw2` Python package.
-- [DEFw Python Entry Point](#defw-python-entry-point) says DEFw embeds CPython
-  in `defwp`. DEFw v2 embeds no interpreter. `defw-python` is a wrapper around
-  DEFw's `defw2-python`, which runs the active Python, so there is no
-  interpreter version to match.
-- [Job-Local Service Manifest](#job-local-service-manifest) lists
-  `load-modules`. QFw no longer reads that key, and refuses a manifest that
-  has it.
-- [DISC-003](#disc-003) describes how `defwp-wrapper` and v1's C listener
-  decided whether to connect to a directory. DEFw v2 finds the directory from
-  `DEFW2_DIRSVC`, or from the `DEFW_PARENT_*` host and port, and needs no
-  parent name.
-
-The README's "DEFw v2" section and [usage.md](../usage.md) describe what QFw
-does now.
-
 ## Table Of Contents
 
 - [Purpose](#purpose)

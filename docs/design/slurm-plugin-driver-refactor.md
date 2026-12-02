@@ -2,10 +2,6 @@
 
 **Status:** draft
 
-**DEFw v2, November 2026:** Where this document says the gateway starts
-through `defwp`, it describes DEFw v1, which has been removed. The gateway now
-starts through DEFw v2's launcher, `defw2-python`.
-
 ## Table of Contents
 
 - [Purpose and Scope](#purpose-and-scope)
