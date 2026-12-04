@@ -30,14 +30,43 @@ def device_access_file(tmp_path, monkeypatch):
 	return path
 
 
+class _Controller:
+	def get_service_summary(self, **_):
+		return {"state": "IDLE"}
+
+
 def _shim_qpm():
 	qpm = QPM.__new__(QPM)
 	qpm.controller_telemetry = lambda: {}
+	qpm.controller = _Controller()
+	qpm.qrc = None
 	return qpm
 
 
 def _sha256(path):
 	return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_the_summary_names_the_file_and_contents_the_qpm_read(
+		device_access_file):
+	entry = device_entry.process_device_entry()
+
+	report = _shim_qpm().get_service_summary()["device_entry"]
+
+	assert report == {
+		"device_id": DEVICE_ID,
+		"path": str(device_access_file),
+		"sha256": _sha256(device_access_file),
+		"read_at_ns": entry.read_at_ns,
+		"file_changed": False,
+	}
+
+
+def test_the_summary_shows_a_file_edited_after_the_read(device_access_file):
+	device_entry.process_device_entry()
+	device_access_file.write_text(_device_access(num_qubits=54, max_shots=1000))
+
+	assert _shim_qpm().get_service_summary()["device_entry"]["file_changed"]
 
 
 def test_registration_advertises_the_entry_the_running_qpm_read(

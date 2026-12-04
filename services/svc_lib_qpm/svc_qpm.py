@@ -138,6 +138,10 @@ class QPM(UTIL_QPM):
 	def _provider(self):
 		return str(_descriptor().get("provider") or "iqm").lower()
 
+	def device_entry_report(self):
+		from .device_entry import process_device_entry
+		return process_device_entry().report()
+
 	def capability_map(self, token=None):
 		return self.qrc.capability_map()
 

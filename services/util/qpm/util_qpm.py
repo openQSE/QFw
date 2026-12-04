@@ -1197,15 +1197,24 @@ class UTIL_QPM:
 		status["directory_registered"] = bool(qpm_directory_registered)
 		status["ready"] = bool(
 			status["ready"] and qpm_directory_registered)
-		return status
+		return self._with_device_entry(status)
 
 	def get_service_summary(self, token=None):
 		dvm_uri_path = os.environ.get("QFW_DVM_URI_PATH")
-		return self.controller.get_service_summary(
+		return self._with_device_entry(self.controller.get_service_summary(
 			initialized=qpm_initialized,
 			provider_ready=self.qrc is not None,
 			dvm_ready=(os.path.isfile(dvm_uri_path)
-				   if dvm_uri_path else None))
+				   if dvm_uri_path else None)))
+
+	def device_entry_report(self):
+		return None
+
+	def _with_device_entry(self, report):
+		device_entry = self.device_entry_report()
+		if device_entry is not None:
+			report["device_entry"] = device_entry
+		return report
 
 	def shutdown(self, token=None, mode="graceful", timeout_s=None,
 		     reason=None):

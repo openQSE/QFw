@@ -25,6 +25,15 @@ class DeviceEntry:
 	sha256: str
 	read_at_ns: int
 
+	def report(self):
+		return {
+			"device_id": self.descriptor.get("id"),
+			"path": self.path,
+			"sha256": self.sha256,
+			"read_at_ns": self.read_at_ns,
+			"file_changed": file_sha256(self.path) != self.sha256,
+		}
+
 
 def read_device_entry():
 	path = device_access_config_path()
