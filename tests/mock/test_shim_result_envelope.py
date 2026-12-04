@@ -64,11 +64,9 @@ class _Listener:
 
 def _shim_qrc(monkeypatch, output):
 	monkeypatch.setattr(
-		svc_qrc, "resolve_descriptor", lambda: {"libraries": []})
-	monkeypatch.setattr(
 		svc_qrc, "Frontend", lambda drivers, descriptor: _Frontend(output))
 	monkeypatch.setattr(svc_qrc, "Event", _Event)
-	return svc_qrc.QRC(start=False)
+	return svc_qrc.QRC({"libraries": []}, start=False)
 
 
 def test_a_qhw_record_is_hoisted_into_the_client_envelope(monkeypatch):

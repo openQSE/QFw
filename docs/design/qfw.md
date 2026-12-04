@@ -497,13 +497,17 @@ standard commands:
 ```bash
 systemctl enable --now qfw-dirsvc@site.service
 systemctl enable --now qfw-qpm@iqm.service
+systemctl reload qfw-qpm@iqm.service
 systemctl restart qfw-qpm@iqm.service
 ```
 
 The unit should load `/etc/openqse/qfw/env.sh` or call a wrapper that sources
 `qfw-activate`, then use `qfw-dir-svc run` or `qfw-qpm-svc run`. The foreground
 `run` action lets systemd supervise the manager and trigger reverse-order
-cleanup with SIGTERM. For QPM units, the instance configuration supplies one
+cleanup with SIGTERM. A QPM unit's `ExecReload` runs `qfw-qpm-svc reload`,
+which applies a device-access change without a restart, and its `ExecStop`
+runs `qfw-qpm-svc stop --graceful`, so a stop or restart lets active tasks
+finish first. For QPM units, the instance configuration supplies one
 service ID and one QPM run directory. A deployment that runs several
 production QPM services enables several `qfw-qpm@...` units.
 
