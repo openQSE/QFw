@@ -1,3 +1,5 @@
+import argparse
+import contextlib
 import json
 import threading
 import time
@@ -102,3 +104,23 @@ def test_reload_fails_when_a_qpm_needs_a_restart(monkeypatch, capsys):
     assert service_plane.qpm_service_main(["reload", "--run-dir", "/run/qfw"]) == 1
     assert json.loads(capsys.readouterr().out)[SERVICE_ID][
         "restart_required"] == ["provider"]
+
+
+def test_a_manager_whose_plane_was_stopped_elsewhere_exits_cleanly(
+        monkeypatch):
+    written = []
+    monkeypatch.setattr(service_plane, "start", lambda args: {})
+    monkeypatch.setattr(
+        service_plane, "_state_lock", lambda run_dir: contextlib.nullcontext())
+    monkeypatch.setattr(service_plane, "_read_state", lambda run_dir: {})
+    monkeypatch.setattr(
+        service_plane, "_write_state", lambda state: written.append(dict(state)))
+    monkeypatch.setattr(service_plane, "_print_state", lambda state: None)
+    monkeypatch.setattr(
+        service_plane, "status", lambda run_dir: {"state": "stopped"})
+
+    returncode = service_plane.run(
+        argparse.Namespace(run_dir="/run/qfw", poll_interval=0.1))
+
+    assert returncode == 0
+    assert all(state.get("state") != "error" for state in written)

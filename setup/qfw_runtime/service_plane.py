@@ -363,6 +363,8 @@ def run(args):
         while not stopping["requested"]:
             time.sleep(max(0.1, args.poll_interval))
             current = status(args.run_dir)
+            if current["state"] == "stopped":
+                return 0
             if current["state"] != "ready":
                 current["state"] = "error"
                 current["error"] = current.get("error") or (
