@@ -2,56 +2,78 @@ import hashlib
 
 import pytest
 
+import util.qpm.util_circuit as util_circuit
+import util.qpm.util_qpm as util_qpm
+from defw_exception import DEFwExecutionError
 from svc_lib_qpm import descriptor as descriptors
-from svc_lib_qpm import device_entry
+from svc_lib_qpm import device_entry, reload as device_reload
 from svc_lib_qpm.svc_qpm import QPM
+from tests.mock.fakes import FakeAdmissionContext, FakeSchedulerContext
+from util.qpm.controller import _clear_target_controllers_for_tests
 
 DEVICE_ID = "ornl-iqm-20q"
+FIRST_URL = "https://qpu.example/"
+SECOND_URL = "https://qpu-2.example/"
+CID = "cid-1"
 
 
-def _device_access(num_qubits, max_shots):
+def _device_access(num_qubits=20, max_shots=1000, url=FIRST_URL,
+		   provider="iqm", max_concurrent_jobs=2):
 	return (
 		"qpus:\n"
 		f"  {DEVICE_ID}:\n"
-		"    provider: iqm\n"
+		f"    provider: {provider}\n"
 		"    provider-device-id: default\n"
-		"    url: https://qpu.example/\n"
+		f"    url: {url}\n"
 		"    credential-db: /nonexistent/qpu-users.json\n"
+		"    libraries: qrmi\n"
 		f"    num-qubits: {num_qubits}\n"
-		f"    max-shots: {max_shots}\n")
+		f"    max-shots: {max_shots}\n"
+		f"    max-concurrent-jobs: {max_concurrent_jobs}\n")
 
 
 @pytest.fixture
 def device_access_file(tmp_path, monkeypatch):
 	path = tmp_path / "device-access.yaml"
-	path.write_text(_device_access(num_qubits=20, max_shots=1000))
+	path.write_text(_device_access())
 	monkeypatch.setenv("QFW_DEVICE_ACCESS_CFG", str(path))
 	monkeypatch.setenv("QFW_QPU_DEVICE_ID", DEVICE_ID)
 	return path
 
 
-class _Controller:
-	def get_service_summary(self, **_):
-		return {"state": "IDLE"}
-
-
-def _shim_qpm():
-	qpm = QPM.__new__(QPM)
-	qpm.controller_telemetry = lambda: {}
-	qpm.controller = _Controller()
-	qpm.qrc = None
-	return qpm
+@pytest.fixture
+def shim_qpm(device_access_file, monkeypatch):
+	_clear_target_controllers_for_tests()
+	monkeypatch.setenv("QFW_QPM_ASSIGNED_HOSTS", "h1")
+	monkeypatch.setattr(util_qpm, "qpm_initialized", True)
+	monkeypatch.setattr(util_qpm, "qpm_directory_registered", True)
+	monkeypatch.setattr(
+		util_circuit, "MAX_QUBITS_PP", util_circuit.MAX_QUBITS_PP)
+	yield QPM(
+		start=False, admission_context_factory=FakeAdmissionContext,
+		scheduler_context_factory=FakeSchedulerContext)
+	_clear_target_controllers_for_tests()
 
 
 def _sha256(path):
 	return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_the_summary_names_the_file_and_contents_the_qpm_read(
-		device_access_file):
+def _driver(qpm):
+	(driver,) = qpm.qrc._drivers
+	return driver
+
+
+def _reload(qpm, refreshes=None):
+	refreshes = [] if refreshes is None else refreshes
+	return device_reload.reload_device_entry(
+		qpm, refresh_registration=lambda: refreshes.append(True))
+
+
+def test_status_reports_the_device_entry(shim_qpm, device_access_file):
 	entry = device_entry.process_device_entry()
 
-	report = _shim_qpm().get_service_summary()["device_entry"]
+	report = shim_qpm.get_service_summary()["device_entry"]
 
 	assert report == {
 		"device_id": DEVICE_ID,
@@ -59,30 +81,37 @@ def test_the_summary_names_the_file_and_contents_the_qpm_read(
 		"sha256": _sha256(device_access_file),
 		"read_at_ns": entry.read_at_ns,
 		"file_changed": False,
+		"device_profile_version": report["device_profile_version"],
+		"device_profile_matches_entry": True,
 	}
+	assert shim_qpm.get_service_status()["device_entry"] == report
 
 
-def test_the_summary_shows_a_file_edited_after_the_read(device_access_file):
-	device_entry.process_device_entry()
-	device_access_file.write_text(_device_access(num_qubits=54, max_shots=1000))
+def test_status_flags_an_edited_entry(shim_qpm, device_access_file):
+	device_access_file.write_text(_device_access(num_qubits=54))
 
-	assert _shim_qpm().get_service_summary()["device_entry"]["file_changed"]
-
-
-def test_registration_advertises_the_entry_the_running_qpm_read(
-		device_access_file):
-	qpm = _shim_qpm()
-	assert qpm.query()["properties"]["num_qubits"] == 20
-	device_access_file.write_text(_device_access(num_qubits=54, max_shots=50))
-
-	assert qpm.query()["properties"]["num_qubits"] == 20
-	assert qpm._max_shots() == 1000
+	assert shim_qpm.get_service_summary()["device_entry"]["file_changed"]
 
 
-def test_an_entry_edited_during_the_read_is_read_again(
+def test_status_flags_limits_changed_through_the_api(shim_qpm):
+	shim_qpm.configure_device_profile(max_shots=5)
+
+	report = shim_qpm.get_service_summary()["device_entry"]
+
+	assert report["device_profile_matches_entry"] is False
+
+
+def test_registration_keeps_the_entry_read_at_start(
+		shim_qpm, device_access_file):
+	device_access_file.write_text(_device_access(num_qubits=54))
+
+	assert shim_qpm.query()["properties"]["num_qubits"] == 20
+
+
+def test_an_entry_edited_mid_read_is_read_again(
 		device_access_file, monkeypatch):
 	resolve = descriptors.resolve_descriptor
-	edits = [_device_access(num_qubits=54, max_shots=1000)]
+	edits = [_device_access(num_qubits=54)]
 
 	def resolve_then_edit():
 		resolved = resolve()
@@ -95,3 +124,77 @@ def test_an_entry_edited_during_the_read_is_read_again(
 
 	assert entry.descriptor["num_qubits"] == 54
 	assert entry.sha256 == _sha256(device_access_file)
+
+
+def test_reload_applies_a_new_url_and_shot_cap(shim_qpm, device_access_file):
+	device_access_file.write_text(
+		_device_access(url=SECOND_URL, max_shots=50))
+
+	result = _reload(shim_qpm)
+
+	assert result["applied"] is True
+	assert result["changed"] == ["max_shots", "url"]
+	assert _driver(shim_qpm)._descriptor["url"] == SECOND_URL
+	profile = shim_qpm.get_device_profile()["device_profile"]
+	assert profile["max_shots"] == 50
+	assert result["device_entry"]["file_changed"] is False
+	assert result["device_entry"]["device_profile_matches_entry"] is True
+
+
+def test_reload_keeps_job_records(shim_qpm, device_access_file):
+	_driver(shim_qpm)._jobs.put({"cid": CID, "id": "job-1"})
+	device_access_file.write_text(_device_access(url=SECOND_URL))
+
+	_reload(shim_qpm)
+
+	assert _driver(shim_qpm).get_task_timing(CID)["job_id"] == "job-1"
+
+
+def test_reload_restores_limits_changed_through_the_api(shim_qpm):
+	shim_qpm.configure_device_profile(max_shots=5)
+
+	result = _reload(shim_qpm)
+
+	assert result["changed"] == []
+	assert shim_qpm.get_device_profile()["device_profile"]["max_shots"] == 1000
+
+
+def test_reload_refuses_a_provider_change(shim_qpm, device_access_file):
+	device_access_file.write_text(
+		_device_access(provider="pasqal", url=SECOND_URL))
+
+	result = _reload(shim_qpm)
+
+	assert result["applied"] is False
+	assert result["restart_required"] == ["provider"]
+	assert _driver(shim_qpm)._descriptor["url"] == FIRST_URL
+	assert device_entry.process_device_entry().descriptor["url"] == FIRST_URL
+
+
+def test_reload_refuses_a_bad_entry(shim_qpm, device_access_file):
+	device_access_file.write_text(_device_access(
+		url=SECOND_URL, max_concurrent_jobs="two"))
+
+	with pytest.raises(DEFwExecutionError, match="max-concurrent-jobs"):
+		_reload(shim_qpm)
+
+	assert device_entry.process_device_entry().descriptor["url"] == FIRST_URL
+	assert _driver(shim_qpm)._descriptor["url"] == FIRST_URL
+
+
+def test_reload_reregisters_a_changed_entry(shim_qpm, device_access_file):
+	refreshes = []
+	device_access_file.write_text(_device_access(num_qubits=54))
+
+	_reload(shim_qpm, refreshes)
+
+	assert refreshes == [True]
+	assert shim_qpm.query()["properties"]["num_qubits"] == 54
+
+
+def test_reload_leaves_registration_alone_when_nothing_changed(shim_qpm):
+	refreshes = []
+
+	_reload(shim_qpm, refreshes)
+
+	assert refreshes == []

@@ -1723,6 +1723,11 @@ class QPMTargetController:
 				"device_profile": dict(self.device_profile),
 			}
 
+	def device_profile_matches(self, profile):
+		with self.lock:
+			return self.device_profile == self._normalize_device_profile(
+				profile or {})
+
 	def get_device_profile(self):
 		with self.lock:
 			return {

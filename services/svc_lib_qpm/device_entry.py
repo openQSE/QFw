@@ -63,3 +63,9 @@ def forget_process_device_entry():
 	global _process_entry
 	with _process_entry_lock:
 		_process_entry = None
+
+
+def replace_process_device_entry(entry):
+	global _process_entry
+	with _process_entry_lock:
+		_process_entry = entry

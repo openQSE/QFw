@@ -51,6 +51,12 @@ QPM_CATEGORY_API_BINDINGS = (
 qpm_initialized = False
 qpm_shutdown = False
 qpm_directory_registered = False
+NO_DEVICE_ENTRY_RELOAD = {
+	"applied": False,
+	"changed": [],
+	"restart_required": [],
+	"error": "this QPM has no device-access entry to reload",
+}
 
 
 class QTaskNotActive(DEFwExecutionError):
@@ -1209,6 +1215,9 @@ class UTIL_QPM:
 
 	def device_entry_report(self):
 		return None
+
+	def reload_device_entry(self, token=None):
+		return dict(NO_DEVICE_ENTRY_RELOAD)
 
 	def _with_device_entry(self, report):
 		device_entry = self.device_entry_report()
