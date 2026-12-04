@@ -987,6 +987,16 @@ process. The QPM reads that file and its referenced credential database.
 Applications use the client-readable directory information from `site.yaml`;
 they do not receive the device-access path or its credential contents.
 
+A shim QPM reads its device entry once, when it starts, and builds its
+drivers, limits and directory record from that reading. For each reservation
+the credential provider reads the entry's credential settings, `url` and
+`provider-device-id` again, with the credential database, so a change to those
+or a rotated key applies to the next reservation. Any other change to the entry
+takes a QPM restart. `get_service_status` and
+`get_service_summary` report the entry the QPM read under `device_entry`: the
+device id, the file path, the file's SHA-256, when it was read, and
+`file_changed`, which is true once the file differs from what was read.
+
 ### User Configuration
 
 The user selects a Python environment and runtime profile. The runtime controls
