@@ -1,4 +1,5 @@
 import hashlib
+import json
 
 import pytest
 
@@ -9,6 +10,7 @@ from svc_lib_qpm import descriptor as descriptors
 from svc_lib_qpm import device_entry, reload as device_reload
 from svc_lib_qpm.svc_qpm import QPM
 from tests.mock.fakes import FakeAdmissionContext, FakeSchedulerContext
+from util.qpm import service_requests
 from util.qpm.controller import _clear_target_controllers_for_tests
 
 DEVICE_ID = "ornl-iqm-20q"
@@ -198,3 +200,45 @@ def test_reload_leaves_registration_alone_when_nothing_changed(shim_qpm):
 	_reload(shim_qpm, refreshes)
 
 	assert refreshes == []
+
+
+def test_a_reload_request_reloads_the_running_qpm(
+		shim_qpm, device_access_file, tmp_path, monkeypatch):
+	monkeypatch.setattr(util_qpm, "running_qpm", shim_qpm)
+	reload_device_entry = device_reload.reload_device_entry
+	monkeypatch.setattr(
+		device_reload, "reload_device_entry",
+		lambda qpm, refresh_registration=None: reload_device_entry(qpm))
+	device_access_file.write_text(_device_access(url=SECOND_URL))
+	(tmp_path / service_requests.RELOAD_REQUEST_NAME).write_text("request-7")
+
+	assert service_requests.handle_reload_request(tmp_path)
+
+	result = json.loads(
+		(tmp_path / service_requests.RELOAD_RESULT_NAME).read_text())
+	assert result["request_id"] == "request-7"
+	assert result["changed"] == ["url"]
+	assert _driver(shim_qpm)._descriptor["url"] == SECOND_URL
+	assert not (tmp_path / service_requests.RELOAD_REQUEST_NAME).exists()
+
+
+class _DrainingQPM:
+	def __init__(self):
+		self.shutdowns = []
+
+	def shutdown(self, **request):
+		self.shutdowns.append(request)
+
+
+def test_a_drain_request_shuts_the_qpm_down_gracefully(tmp_path, monkeypatch):
+	qpm = _DrainingQPM()
+	monkeypatch.setattr(util_qpm, "running_qpm", qpm)
+	(tmp_path / service_requests.DRAIN_REQUEST_NAME).write_text("30")
+
+	assert service_requests.handle_drain_request(tmp_path)
+
+	assert qpm.shutdowns == [{
+		"mode": "graceful",
+		"timeout_s": 30.0,
+		"reason": service_requests.DRAIN_REASON,
+	}]

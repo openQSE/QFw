@@ -40,7 +40,14 @@ def initialize():
 	qpm_startup.initialize_qpm_service(
 		defw,
 		"Shim QPM Initialized Successfully",
+		reload_device_entry=_reload_device_entry_without_a_qpm,
 	)
+
+
+def _reload_device_entry_without_a_qpm():
+	from .reload import reload_device_entry
+	return reload_device_entry(
+		refresh_registration=qpm_startup.refresh_directory_registration)
 
 
 def uninitialize():

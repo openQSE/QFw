@@ -51,6 +51,7 @@ QPM_CATEGORY_API_BINDINGS = (
 qpm_initialized = False
 qpm_shutdown = False
 qpm_directory_registered = False
+running_qpm = None
 NO_DEVICE_ENTRY_RELOAD = {
 	"applied": False,
 	"changed": [],
@@ -193,6 +194,9 @@ class UTIL_QPM:
 		self.push_info = self.controller.push_info
 		self._ensure_qrc_event_dispatcher("completion")
 		self.controller.start_completion_purge_worker()
+		if start:
+			global running_qpm
+			running_qpm = self
 
 	def setup_host_resources(self, max_ppn):
 		# Each assigned host has max_ppn slots, or the count a

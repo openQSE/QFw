@@ -11,6 +11,7 @@ from defw_exception import DEFwError
 import util.qpm.util_qpm as uq
 from .controller import find_target_controller
 from util import instrumentation
+from . import service_requests
 
 
 OPERATION_MODE_ENV = "QFW_QPM_OPERATION_MODE"
@@ -711,9 +712,11 @@ def _start_wait_thread(defw_module, message, timeout=None):
 	thread.start()
 
 
-def initialize_qpm_service(defw_module, message):
+def initialize_qpm_service(defw_module, message, reload_device_entry=None):
 	if uq.qpm_initialized:
 		return "already-initialized"
+
+	service_requests.start_request_watcher(reload_device_entry)
 
 	_install_defw_directory_lifecycle_hook()
 	_install_defw_peer_lifecycle_hook(defw_module)
