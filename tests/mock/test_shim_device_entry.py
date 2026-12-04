@@ -1,5 +1,7 @@
 import hashlib
+import importlib.util
 import json
+import pathlib
 
 import pytest
 
@@ -13,6 +15,8 @@ from tests.mock.fakes import FakeAdmissionContext, FakeSchedulerContext
 from util.qpm import service_requests
 from util.qpm.controller import _clear_target_controllers_for_tests
 
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+SERVICE_PLANE_REQUESTS = REPO_ROOT / "setup" / "qfw_runtime" / "service_requests.py"
 DEVICE_ID = "ornl-iqm-20q"
 FIRST_URL = "https://qpu.example/"
 SECOND_URL = "https://qpu-2.example/"
@@ -242,3 +246,21 @@ def test_a_drain_request_shuts_the_qpm_down_gracefully(tmp_path, monkeypatch):
 		"timeout_s": 30.0,
 		"reason": service_requests.DRAIN_REASON,
 	}]
+
+
+def _request_file_names(module):
+	return (
+		module.RELOAD_REQUEST_NAME,
+		module.RELOAD_RESULT_NAME,
+		module.DRAIN_REQUEST_NAME,
+	)
+
+
+def test_the_service_plane_writes_the_request_files_the_qpm_reads():
+	spec = importlib.util.spec_from_file_location(
+		"service_plane_requests", SERVICE_PLANE_REQUESTS)
+	service_plane_requests = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(service_plane_requests)
+
+	assert _request_file_names(service_plane_requests) == (
+		_request_file_names(service_requests))

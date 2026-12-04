@@ -18,6 +18,7 @@ from pathlib import Path
 from . import config as qfw_config
 from . import environment_modules as qfw_environment_modules
 from . import process_state as qfw_process_state
+from . import service_requests as qfw_service_requests
 
 
 SCHEMA = "qfw-service-plane-v1"
@@ -109,10 +110,20 @@ def _role_main(role, argv=None):
             _print_state(state)
             return 0 if state["state"] == "ready" else 1
         if args.action == "stop":
-            state = stop(args.run_dir)
+            state = stop(
+                args.run_dir,
+                drain_timeout=(
+                    args.drain_timeout
+                    if getattr(args, "graceful", False) else None))
             _print_state(state)
             return 0
-    except (OSError, ServicePlaneError, ValueError) as exc:
+        if args.action == "reload":
+            results = reload(args.run_dir, args.timeout)
+            print(json.dumps(results, indent=2, sort_keys=True))
+            return 0 if all(
+                result.get("applied") for result in results.values()) else 1
+    except (OSError, ServicePlaneError, ValueError,
+            qfw_service_requests.ServiceRequestTimeout) as exc:
         print(f"{program}: {exc}", file=sys.stderr)
         return 1
     return 2
@@ -151,6 +162,17 @@ def _role_argument_parser(program, role):
     for name in ("status", "stop"):
         command = actions.add_parser(name)
         command.add_argument("--run-dir", required=True)
+        if role == "qpm" and name == "stop":
+            command.add_argument("--graceful", action="store_true")
+            command.add_argument(
+                "--drain-timeout", type=float,
+                default=qfw_service_requests.DEFAULT_DRAIN_TIMEOUT_SECONDS)
+    if role == "qpm":
+        command = actions.add_parser("reload")
+        command.add_argument("--run-dir", required=True)
+        command.add_argument(
+            "--timeout", type=float,
+            default=qfw_service_requests.DEFAULT_RELOAD_TIMEOUT_SECONDS)
     return parser
 
 
@@ -260,12 +282,14 @@ def _expected_component_keys(state):
     return expected
 
 
-def stop(run_dir):
+def stop(run_dir, drain_timeout=None):
     run_dir = _resolve_run_dir(run_dir)
     with _state_lock(run_dir):
         state = _read_state(run_dir)
         if state.get("state") == "stopped":
             return state
+        if drain_timeout is not None:
+            _drain_qpms(state, drain_timeout)
         errors = _stop_components(state)
         state["state"] = "error" if errors else "stopped"
         if errors:
@@ -278,6 +302,38 @@ def stop(run_dir):
         if errors:
             raise ServicePlaneError(state["error"])
         return state
+
+
+def reload(run_dir, timeout=qfw_service_requests.DEFAULT_RELOAD_TIMEOUT_SECONDS):
+    run_dir = _resolve_run_dir(run_dir)
+    with _state_lock(run_dir):
+        state = _read_state(run_dir)
+    return {
+        component["service_id"]: qfw_service_requests.request_reload(
+            qfw_service_requests.component_dir(component), timeout)
+        for component in _running_qpms(state)
+    }
+
+
+def _running_qpms(state):
+    return [
+        component for component in state.get("components", {}).values()
+        if component["role"] == "qpm" and component.get("state") != "stopped"
+        and _component_process_status(component, state) == "alive"
+    ]
+
+
+def _drain_qpms(state, timeout):
+    draining = _running_qpms(state)
+    for component in draining:
+        _request_stop(component)
+        qfw_service_requests.request_drain(
+            qfw_service_requests.component_dir(component), timeout)
+    qfw_service_requests.wait_until(
+        lambda: all(
+            _component_process_status(component, state) != "alive"
+            for component in draining),
+        timeout + qfw_service_requests.DRAIN_GRACE_SECONDS)
 
 
 def run(args):
