@@ -214,6 +214,11 @@ class QRC:
 		cancel_event.set()
 		return "cancelled"
 
+	def update_descriptor(self, descriptor):
+		for driver in self._drivers:
+			driver.update_descriptor(descriptor)
+		self._descriptor = descriptor
+
 	def evict_reservation_client(self, reservation_id):
 		# The QPM controller's provider credential evictor: UTIL_QPM wires in
 		# this method, and the controller calls it once a reservation is
