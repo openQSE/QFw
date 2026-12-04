@@ -31,8 +31,9 @@ service_classes = [QPM]
 
 
 def initialize():
-	from .descriptor import resolve_descriptor
-	if str(resolve_descriptor().get("provider") or "").lower() != "pasqal":
+	from .device_entry import process_device_entry
+	provider = process_device_entry().descriptor.get("provider")
+	if str(provider or "").lower() != "pasqal":
 		# Qiskit's mimalloc must first load on the persistent startup thread
 		# before registration/RPC workers can import it (QFw #179).
 		qiskit_circuit_formats()

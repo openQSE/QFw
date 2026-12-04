@@ -290,11 +290,9 @@ class _Event:
 def _shim_qrc(monkeypatch, wait=5.0):
 	frontend = _Frontend(wait)
 	monkeypatch.setattr(
-		svc_qrc, "resolve_descriptor", lambda: {"libraries": []})
-	monkeypatch.setattr(
 		svc_qrc, "Frontend", lambda drivers, descriptor: frontend)
 	monkeypatch.setattr(svc_qrc, "Event", _Event)
-	return svc_qrc.QRC(start=False)
+	return svc_qrc.QRC({"libraries": []}, start=False)
 
 
 def test_a_cancel_for_an_unknown_circuit_is_not_found(monkeypatch):

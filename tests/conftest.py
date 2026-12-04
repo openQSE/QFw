@@ -9,6 +9,7 @@ provider through qfw_telemetry.use_providers, which ignores the profile in
 the environment.
 """
 import os
+import sys
 
 import pytest
 
@@ -27,3 +28,11 @@ def _telemetry_off_for_the_suite():
 	finally:
 		os.environ.pop("QFW_TELEMETRY", None)
 		os.environ.update(saved)
+
+
+@pytest.fixture(autouse=True)
+def _each_test_reads_its_own_device_entry():
+	yield
+	device_entry = sys.modules.get("svc_lib_qpm.device_entry")
+	if device_entry is not None:
+		device_entry.forget_process_device_entry()

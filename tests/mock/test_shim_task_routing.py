@@ -48,17 +48,17 @@ class _Driver:
 
 def _shim_qrc(monkeypatch):
 	drivers = {"qrmi": _Driver("qrmi"), "qdmi": _Driver("qdmi")}
-	monkeypatch.setattr(svc_qrc, "resolve_descriptor", lambda: {
-		"id": "ornl-iqm-20q",
-		"libraries": ["qrmi", "qdmi"],
-		"execution_owner": "qrmi",
-		"caps": {call: list(libs) for call, libs in DEFAULT_CAPS.items()},
-	})
 	monkeypatch.setattr(svc_qrc, "_DRIVER_FACTORY", {
 		name: (lambda descriptor, driver=driver: driver)
 		for name, driver in drivers.items()})
 	monkeypatch.setattr(svc_qrc, "Event", _Event)
-	return svc_qrc.QRC(start=False), drivers
+	descriptor = {
+		"id": "ornl-iqm-20q",
+		"libraries": ["qrmi", "qdmi"],
+		"execution_owner": "qrmi",
+		"caps": {call: list(libs) for call, libs in DEFAULT_CAPS.items()},
+	}
+	return svc_qrc.QRC(descriptor, start=False), drivers
 
 
 def _run(qrc, cid, lib=None):

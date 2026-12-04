@@ -527,8 +527,6 @@ def shim_qpm(monkeypatch):
 			shim_descriptor, "resolve_descriptor",
 			lambda device_id=None: dict(descriptor))
 		monkeypatch.setattr(
-			svc_qrc, "resolve_descriptor", lambda: dict(descriptor))
-		monkeypatch.setattr(
 			svc_qrc, "Frontend",
 			lambda drivers, descriptor: frontend or _Frontend())
 		monkeypatch.setattr(svc_qrc, "Event", _Event)
