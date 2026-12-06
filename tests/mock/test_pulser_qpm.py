@@ -93,7 +93,9 @@ def _discovery_qpm(monkeypatch, controller):
 	qpm = _lib_qpm(monkeypatch, "pasqal")
 	qpm.controller = controller
 	qpm.qrc = types.SimpleNamespace(
-		get_backend_info=lambda lib=None, credential=None: credential)
+		get_backend_info=lambda lib=None, credential=None: credential,
+		get_coupling_graph=lambda calibration_set_id, lib=None,
+		credential=None: credential)
 	return qpm
 
 
@@ -107,7 +109,12 @@ def test_the_devices_are_read_with_the_reservations_credential(monkeypatch):
 		"token": "alice-tok", "project_id": "proj-alice",
 		"reservation_id": 7}
 	assert controller.asked[-1] == (7, "get_backend_info")
+	assert qpm.get_coupling_graph(reservation_id=7) == {
+		"token": "alice-tok", "project_id": "proj-alice",
+		"reservation_id": 7}
+	assert controller.asked[-1] == (7, "get_coupling_graph")
 	assert qpm.get_backend_info() is None
+	assert qpm.get_coupling_graph() is None
 
 
 def test_a_reservation_that_does_not_hold_is_refused(monkeypatch):
@@ -128,7 +135,7 @@ def test_a_closing_reservation_reads_nothing(monkeypatch):
 	qpm = _discovery_qpm(monkeypatch, controller)
 
 	with pytest.raises(DEFwExecutionError, match="reservation is closing"):
-		qpm.get_backend_info(reservation_id=7)
+		qpm.get_coupling_graph(reservation_id=7)
 	assert controller.asked == []
 
 

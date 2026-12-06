@@ -142,19 +142,19 @@ class QdmiDriver(BaseDriver):
 				technology=self._profile.technology()),
 		}
 
-	def get_device_info(self):
+	def get_device_info(self, credential=None):
 		provider, device_id = self._ids()
-		topo = qdmi_normalize.extract_topology(self._device())
+		topo = qdmi_normalize.extract_topology(self._device(credential))
 		return qdmi_normalize.to_device_record(
 			topo, provider, device_id,
 			technology=self._profile.technology())
 
-	def get_coupling_graph(self, calibration_set_id=None):
+	def get_coupling_graph(self, calibration_set_id=None, credential=None):
 		provider, device_id = self._ids()
-		topo = qdmi_normalize.extract_topology(self._device())
+		topo = qdmi_normalize.extract_topology(self._device(credential))
 		return qdmi_normalize.to_coupling_record(topo, provider, device_id)
 
-	def get_calibration_snapshot(self, calibration_set_id=None):
+	def get_calibration_snapshot(self, calibration_set_id=None, credential=None):
 		# QDMI exposes the device's live per-qubit coherence (T1/T2) and
 		# per-gate fidelity; normalize them to qhw-calibration-v1. The record
 		# names the calibration set it was read under when the device publishes
@@ -162,7 +162,7 @@ class QdmiDriver(BaseDriver):
 		# session always reflects the active one, so the argument is a no-op.
 		provider, device_id = self._ids()
 		cal = qdmi_normalize.extract_calibration(
-			self._device(),
+			self._device(credential),
 			calibration_set_slot=self._profile.calibration_set_slot)
 		return qdmi_normalize.to_calibration_record(cal, provider, device_id)
 

@@ -648,17 +648,17 @@ class QrmiDriver(BaseDriver):
 
 	# --- introspection facet: reuse qhw-iqm / qhw-ibm on QRMI's raw data -
 
-	def get_device_info(self):
-		return self._profile.device_info(self)
+	def get_device_info(self, credential=None):
+		return self._profile.device_info(self, credential=credential)
 
-	def get_coupling_graph(self, calibration_set_id=None):
-		return self._profile.coupling_graph(self)
+	def get_coupling_graph(self, calibration_set_id=None, credential=None):
+		return self._profile.coupling_graph(self, credential=credential)
 
-	def get_calibration_snapshot(self, calibration_set_id=None):
-		return self._profile.calibration_snapshot(self)
+	def get_calibration_snapshot(self, calibration_set_id=None, credential=None):
+		return self._profile.calibration_snapshot(self, credential=credential)
 
-	def get_dynamic_backend_info(self, calibration_set_id=None):
-		return self._profile.dynamic_backend_info(self)
+	def get_dynamic_backend_info(self, calibration_set_id=None, credential=None):
+		return self._profile.dynamic_backend_info(self, credential=credential)
 
 	def get_backend_info(self, credential=None):
 		return self._profile.backend_info(self, credential=credential)

@@ -233,7 +233,7 @@ def test_telemetry_calls_carry_the_shim_library_and_the_token(monkeypatch):
 	]
 
 
-def test_reserved_target_passes_reservation_only_to_backend_info(monkeypatch):
+def test_reserved_target_passes_reservation_to_all_metadata_calls(monkeypatch):
 	info, device, coupling, calibration = iqm_records()
 	telemetry = FakeTelemetryAPI(info, device, coupling, calibration)
 	backend = _backend(
@@ -246,11 +246,11 @@ def test_reserved_target_passes_reservation_only_to_backend_info(monkeypatch):
 	assert target is not None
 	assert telemetry.calls == [
 		("get_backend_info", {"lib": None, "reservation_id": 123}),
-		("get_device_info", {"lib": None}),
+		("get_device_info", {"lib": None, "reservation_id": 123}),
 		("get_coupling_graph", {
-			"lib": None, "calibration_set_id": None}),
+			"lib": None, "calibration_set_id": None, "reservation_id": 123}),
 		("get_calibration_snapshot", {
-			"lib": None, "calibration_set_id": None}),
+			"lib": None, "calibration_set_id": None, "reservation_id": 123}),
 	]
 
 

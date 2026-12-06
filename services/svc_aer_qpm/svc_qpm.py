@@ -89,7 +89,7 @@ class QPM(UTIL_QPM):
 			'backend_properties': self.properties,
 		}
 
-	def get_device_info(self, lib=None, token=None):
+	def get_device_info(self, lib=None, token=None, reservation_id=None):
 		return {
 			'backend': self.backend_name,
 			'num_qubits': self.num_qubits,
@@ -98,11 +98,11 @@ class QPM(UTIL_QPM):
 		}
 
 	def get_dynamic_backend_info(self, calibration_set_id=None, lib=None,
-				     token=None):
+				     token=None, reservation_id=None):
 		return self.get_calibration_snapshot(calibration_set_id, lib, token)
 
 	def get_calibration_snapshot(self, calibration_set_id=None, lib=None,
-				     token=None):
+				     token=None, reservation_id=None):
 		return {
 			'backend': self.backend_name,
 			'calibration_set_id': calibration_set_id,
@@ -111,7 +111,7 @@ class QPM(UTIL_QPM):
 		}
 
 	def get_coupling_graph(self, calibration_set_id=None, lib=None,
-			       token=None):
+			       token=None, reservation_id=None):
 		return {
 			'backend': self.backend_name,
 			'calibration_set_id': calibration_set_id,

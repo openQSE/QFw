@@ -149,19 +149,26 @@ class Frontend:
 		return self._dispatch(
 			"get_backend_info", lib=lib, credential=credential)
 
-	def get_device_info(self, lib=None):
-		return self._dispatch("get_device_info", lib=lib)
+	def get_device_info(self, lib=None, credential=None):
+		return self._dispatch("get_device_info", lib=lib, credential=credential)
 
-	def get_dynamic_backend_info(self, calibration_set_id=None, lib=None):
+	def get_dynamic_backend_info(self, calibration_set_id=None, lib=None,
+				     credential=None):
 		return self._dispatch(
-			"get_dynamic_backend_info", calibration_set_id, lib=lib)
+			"get_dynamic_backend_info", calibration_set_id,
+			lib=lib, credential=credential)
 
-	def get_calibration_snapshot(self, calibration_set_id=None, lib=None):
+	def get_calibration_snapshot(self, calibration_set_id=None, lib=None,
+				     credential=None):
 		return self._dispatch(
-			"get_calibration_snapshot", calibration_set_id, lib=lib)
+			"get_calibration_snapshot", calibration_set_id,
+			lib=lib, credential=credential)
 
-	def get_coupling_graph(self, calibration_set_id=None, lib=None):
-		return self._dispatch("get_coupling_graph", calibration_set_id, lib=lib)
+	def get_coupling_graph(self, calibration_set_id=None, lib=None,
+			       credential=None):
+		return self._dispatch(
+			"get_coupling_graph", calibration_set_id,
+			lib=lib, credential=credential)
 
 	def run_circuit(self, circuit, lib=None):
 		return self._dispatch("run_circuit", circuit, lib=lib)

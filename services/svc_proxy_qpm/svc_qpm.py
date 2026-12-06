@@ -70,7 +70,7 @@ class QPM(UTIL_QPM):
 			self._backend_info = ibm_backend_info(self.backend)
 		return {"backend": self.device_id, **self._backend_info}
 
-	def get_device_info(self, lib=None, token=None):
+	def get_device_info(self, lib=None, token=None, reservation_id=None):
 		return {
 			"backend": self.device_id,
 			"num_qubits": self.num_qubits,
@@ -79,20 +79,20 @@ class QPM(UTIL_QPM):
 		}
 
 	def get_dynamic_backend_info(self, calibration_set_id=None, lib=None,
-				     token=None):
+				     token=None, reservation_id=None):
 		info = self.get_device_info(lib=lib, token=token)
 		info["calibration_set_id"] = calibration_set_id
 		return info
 
 	def get_calibration_snapshot(self, calibration_set_id=None, lib=None,
-				     token=None):
+				     token=None, reservation_id=None):
 		return {
 			"backend": self.device_id,
 			"calibration_set_id": calibration_set_id,
 			"backend_properties": self.get_backend_info()["backend_properties"],
 		}
 
-	def get_coupling_graph(self, calibration_set_id=None, lib=None, token=None):
+	def get_coupling_graph(self, calibration_set_id=None, lib=None, token=None, reservation_id=None):
 		return {
 			"backend": self.device_id,
 			"calibration_set_id": calibration_set_id,

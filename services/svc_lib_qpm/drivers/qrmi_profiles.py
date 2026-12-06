@@ -142,16 +142,16 @@ class QrmiProfile(ProviderProfile):
 	def is_complete_target(self, target_data):
 		return True
 
-	def device_info(self, driver):
+	def device_info(self, driver, credential=None):
 		raise NotImplementedError
 
-	def coupling_graph(self, driver):
+	def coupling_graph(self, driver, credential=None):
 		raise NotImplementedError
 
-	def calibration_snapshot(self, driver):
+	def calibration_snapshot(self, driver, credential=None):
 		raise NotImplementedError
 
-	def dynamic_backend_info(self, driver):
+	def dynamic_backend_info(self, driver, credential=None):
 		raise NotImplementedError
 
 	def backend_info(self, driver, credential=None):
@@ -174,24 +174,24 @@ class IqmQrmiProfile(QrmiProfile):
 	provider = "iqm"
 	resource_types = ("IQMServer",)
 
-	def device_info(self, driver):
+	def device_info(self, driver, credential=None):
 		from qhw_iqm import normalize_device
 		return normalize_device(
-			driver._arch_raw(), device_id=driver._device_id())
+			driver._arch_raw(credential), device_id=driver._device_id())
 
-	def coupling_graph(self, driver):
+	def coupling_graph(self, driver, credential=None):
 		from qhw_iqm import normalize_coupling
 		return normalize_coupling(
-			driver._arch_raw(), device_id=driver._device_id())
+			driver._arch_raw(credential), device_id=driver._device_id())
 
-	def calibration_snapshot(self, driver):
+	def calibration_snapshot(self, driver, credential=None):
 		# target() carries the IQM calibration_set + quality_metrics; feed them
 		# (with the dynamic architecture) to qhw-iqm — the same normalizer the
 		# native svc_iqm_qpm path uses — to build a qhw-calibration-v1 record.
 		# Selecting a specific calibration_set_id is a follow-up; this returns
 		# the resource's current/default calibration.
 		from qhw_iqm import normalize_calibration
-		target = driver._target()
+		target = driver._target(credential=credential)
 		raw = {
 			"dynamic_architecture":
 				target.get("dynamic_quantum_architecture") or {},
@@ -200,14 +200,14 @@ class IqmQrmiProfile(QrmiProfile):
 		}
 		return normalize_calibration(raw, device_id=driver._device_id())
 
-	def dynamic_backend_info(self, driver):
+	def dynamic_backend_info(self, driver, credential=None):
 		# The dynamic architecture as-is, matching the native svc_iqm_qpm shape
 		# (a provider dict, not a qhw record).
 		return {
 			"backend": self._descriptor.get("provider", "iqm"),
 			"metadata_supported": True,
 			"dynamic_architecture":
-				driver._target().get("dynamic_quantum_architecture") or {},
+				driver._target(credential=credential).get("dynamic_quantum_architecture") or {},
 		}
 
 	def backend_info(self, driver, credential=None):
@@ -395,26 +395,26 @@ class IbmQrmiProfile(QrmiProfile):
 			raise DEFwExecutionError("QRMI failed to retrieve the backend data")
 		return configuration
 
-	def device_info(self, driver):
+	def device_info(self, driver, credential=None):
 		from qhw_ibm import normalize_device
 		return normalize_device(
-			self._configuration(driver), device_id=driver._device_id())
+			self._configuration(driver, credential), device_id=driver._device_id())
 
-	def coupling_graph(self, driver):
+	def coupling_graph(self, driver, credential=None):
 		from qhw_ibm import normalize_coupling
 		return normalize_coupling(
-			self._configuration(driver), device_id=driver._device_id())
+			self._configuration(driver, credential), device_id=driver._device_id())
 
-	def calibration_snapshot(self, driver):
+	def calibration_snapshot(self, driver, credential=None):
 		# The calibration normalizer reads the properties sub-dict
 		# (qubits, gates, last_update_date).
 		from qhw_ibm import normalize_calibration
-		properties = driver._target().get("properties") or {}
+		properties = driver._target(credential=credential).get("properties") or {}
 		if not properties:
 			raise DEFwExecutionError("QRMI failed to retrieve the backend data")
 		return normalize_calibration(properties, device_id=driver._device_id())
 
-	def dynamic_backend_info(self, driver):
+	def dynamic_backend_info(self, driver, credential=None):
 		# IBM target() has no live dynamic state; configuration and
 		# properties are static snapshots with no calibration_set_id or
 		# active qubit list equivalent.

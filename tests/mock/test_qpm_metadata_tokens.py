@@ -13,19 +13,18 @@ def no_service_entries(tmp_path, monkeypatch):
 	monkeypatch.setenv("QFW_SERVICE_CONFIG", str(path))
 
 
-def test_qpm_telemetry_api_accepts_token_placeholders():
+def test_qpm_device_metadata_api_accepts_reservation_context():
 	from api_qpm_telemetry import QPMTelemetry
 
 	expected_parameters = {
-		# A Pulser client reads a Pasqal QPU's devices as its reservation.
 		"get_backend_info": ["self", "lib", "token", "reservation_id"],
-		"get_device_info": ["self", "lib", "token"],
+		"get_device_info": ["self", "lib", "token", "reservation_id"],
 		"get_dynamic_backend_info": [
-			"self", "calibration_set_id", "lib", "token"],
+			"self", "calibration_set_id", "lib", "token", "reservation_id"],
 		"get_calibration_snapshot": [
-			"self", "calibration_set_id", "lib", "token"],
+			"self", "calibration_set_id", "lib", "token", "reservation_id"],
 		"get_coupling_graph": [
-			"self", "calibration_set_id", "lib", "token"],
+			"self", "calibration_set_id", "lib", "token", "reservation_id"],
 	}
 
 	for method_name, parameters in expected_parameters.items():

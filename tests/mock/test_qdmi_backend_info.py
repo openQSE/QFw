@@ -196,6 +196,9 @@ def test_a_reservation_bound_read_opens_the_qdmi_device_with_its_credential(
 	monkeypatch.setattr(
 		qdmi_normalize, "to_device_record",
 		lambda topo, provider, device_id, **kwargs: {"qubits": topo["qubits"]})
+	monkeypatch.setattr(
+		qdmi_normalize, "to_coupling_record",
+		lambda topo, provider, device_id: {"edges": topo["edges"]})
 	driver = _driver(_device())
 	opened = []
 	device = driver._device
@@ -213,4 +216,5 @@ def test_a_reservation_bound_read_opens_the_qdmi_device_with_its_credential(
 	info = frontend.get_backend_info(credential=credential)
 
 	assert info["active_qubits"] == ["QB1", "QB2", "QB3"]
-	assert opened == [credential]
+	assert frontend.get_coupling_graph(credential=credential)["edges"]
+	assert opened == [credential, credential]

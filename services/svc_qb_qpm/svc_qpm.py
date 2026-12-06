@@ -82,14 +82,14 @@ class QPM(UTIL_QPM):
 			'metadata_supported': False,
 		}
 
-	def get_device_info(self, lib=None, token=None):
+	def get_device_info(self, lib=None, token=None, reservation_id=None):
 		return {
 			'backend': 'qb',
 			'metadata_supported': False,
 		}
 
 	def get_dynamic_backend_info(self, calibration_set_id=None, lib=None,
-				     token=None):
+				     token=None, reservation_id=None):
 		return {
 			'backend': 'qb',
 			'calibration_set_id': calibration_set_id,
@@ -97,7 +97,7 @@ class QPM(UTIL_QPM):
 		}
 
 	def get_calibration_snapshot(self, calibration_set_id=None, lib=None,
-				     token=None):
+				     token=None, reservation_id=None):
 		return {
 			'backend': 'qb',
 			'calibration_set_id': calibration_set_id,
@@ -105,7 +105,7 @@ class QPM(UTIL_QPM):
 		}
 
 	def get_coupling_graph(self, calibration_set_id=None, lib=None,
-			       token=None):
+			       token=None, reservation_id=None):
 		return {
 			'backend': 'qb',
 			'calibration_set_id': calibration_set_id,
