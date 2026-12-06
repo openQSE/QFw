@@ -53,19 +53,32 @@ class QPM(UTIL_QPM):
 		return info
 
 	def get_backend_info(self, lib=None, token=None, reservation_id=None):
-		return self.qrc.get_backend_info()
+		credential = self._reservation_credential(
+			reservation_id, token, "get_backend_info")
+		return self.qrc.get_backend_info(credential=credential)
 
 	def get_device_info(self, lib=None, token=None, reservation_id=None):
-		return self.qrc.get_device_info()
+		credential = self._reservation_credential(
+			reservation_id, token, "get_device_info")
+		return self.qrc.get_device_info(credential=credential)
 
 	def get_dynamic_backend_info(self, calibration_set_id=None, lib=None,
 				     token=None, reservation_id=None):
-		return self.qrc.get_dynamic_backend_info(calibration_set_id)
+		credential = self._reservation_credential(
+			reservation_id, token, "get_dynamic_backend_info")
+		return self.qrc.get_dynamic_backend_info(
+			calibration_set_id, credential=credential)
 
 	def get_calibration_snapshot(self, calibration_set_id=None, lib=None,
 				     token=None, reservation_id=None):
-		return self.qrc.get_calibration_snapshot(calibration_set_id)
+		credential = self._reservation_credential(
+			reservation_id, token, "get_calibration_snapshot")
+		return self.qrc.get_calibration_snapshot(
+			calibration_set_id, credential=credential)
 
 	def get_coupling_graph(self, calibration_set_id=None, lib=None,
 			       token=None, reservation_id=None):
-		return self.qrc.get_coupling_graph(calibration_set_id)
+		credential = self._reservation_credential(
+			reservation_id, token, "get_coupling_graph")
+		return self.qrc.get_coupling_graph(
+			calibration_set_id, credential=credential)

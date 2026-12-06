@@ -120,3 +120,63 @@ def test_iqm_clients_are_owned_by_reservation(monkeypatch):
 	assert client_a.closed is True
 	assert client_b.closed is False
 	assert ("reservation", "42") in service._clients
+
+
+def test_native_iqm_metadata_uses_the_reservation_client(monkeypatch):
+	from svc_iqm_qpm.svc_qpm import QPM
+	from svc_iqm_qpm.svc_qrc import QRC
+
+	requests = []
+
+	class FakeIQMClient:
+		def __init__(self, url, *, token, quantum_computer):
+			assert token == "reservation-key"
+
+		def get_static_quantum_architecture(self):
+			requests.append("static")
+			return {}
+
+		def get_dynamic_quantum_architecture(self, calibration_set_id):
+			requests.append("dynamic")
+			return {"qubits": ["QB1", "QB2"]}
+
+		def get_calibration_set(self, calibration_set_id):
+			requests.append("calibration")
+			return {}
+
+		def get_quality_metric_set(self, calibration_set_id):
+			requests.append("quality")
+			return {}
+
+	def reservation_config(credential=None):
+		assert credential == {"reservation_id": 41, "api_key": "reservation-key"}
+		return {
+			"url": "https://iqm.invalid", "api_key": credential["api_key"],
+			"quantum_computer": "qpu-1", "user": "alice",
+		}
+
+	monkeypatch.setattr(util_iqm, "load_iqm_client_module", lambda: FakeIQMClient)
+	monkeypatch.setattr(util_iqm, "load_iqm_service_config", reservation_config)
+	monkeypatch.setattr(util_iqm.IQMServiceClient, "normalize_qhw",
+			   lambda self, kind, raw: raw)
+	qpm = QPM.__new__(QPM)
+	qpm.qrc = QRC(start=False)
+	qpm.controller = types.SimpleNamespace(
+		validate_reservation_for_context=lambda context: None,
+		provider_credential_for_reservation=lambda reservation_id, operation: {
+			"secret": {"api_key": "reservation-key"},
+		},
+	)
+
+	assert qpm.get_backend_info(reservation_id="41")["active_qubits"] == [
+		"QB1", "QB2"]
+	qpm.get_device_info(reservation_id="41")
+	qpm.get_dynamic_backend_info(reservation_id="41")
+	qpm.get_calibration_snapshot(reservation_id="41")
+	qpm.get_coupling_graph(reservation_id="41")
+
+	assert requests == [
+		"static", "dynamic", "static", "dynamic", "dynamic",
+		"dynamic", "calibration", "quality", "static", "dynamic",
+	]
+	assert list(qpm.qrc.iqm._clients) == [("reservation", "41")]

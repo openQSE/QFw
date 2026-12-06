@@ -116,20 +116,23 @@ class QRC:
 	def register_event_notification(self, info):
 		self.push_info = info
 
-	def get_backend_info(self):
-		return self.iqm.get_backend_info()
+	def get_backend_info(self, credential=None):
+		return self.iqm.get_backend_info(credential=credential)
 
-	def get_device_info(self):
-		return self.iqm.get_device_info()
+	def get_device_info(self, credential=None):
+		return self.iqm.get_device_info(credential=credential)
 
-	def get_dynamic_backend_info(self, calibration_set_id=None):
-		return self.iqm.get_dynamic_backend_info(calibration_set_id)
+	def get_dynamic_backend_info(self, calibration_set_id=None, credential=None):
+		return self.iqm.get_dynamic_backend_info(
+			calibration_set_id, credential=credential)
 
-	def get_calibration_snapshot(self, calibration_set_id=None):
-		return self.iqm.get_calibration_snapshot(calibration_set_id)
+	def get_calibration_snapshot(self, calibration_set_id=None, credential=None):
+		return self.iqm.get_calibration_snapshot(
+			calibration_set_id, credential=credential)
 
-	def get_coupling_graph(self, calibration_set_id=None):
-		return self.iqm.get_coupling_graph(calibration_set_id)
+	def get_coupling_graph(self, calibration_set_id=None, credential=None):
+		return self.iqm.get_coupling_graph(
+			calibration_set_id, credential=credential)
 
 	def get_task_timing(self, cid=None):
 		return self.iqm.get_task_timing(cid)

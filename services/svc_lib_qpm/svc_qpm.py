@@ -156,23 +156,6 @@ class QPM(UTIL_QPM):
 		return self.qrc.get_backend_info(
 			lib=lib, credential=credential)
 
-	def _reservation_credential(self, reservation_id, token, operation):
-		# The credential bound to the reservation, resolved here from the
-		# controller rather than taken from the client, after the checks
-		# execution and cancel_task make (a reservation that is closing or
-		# does not match is refused), in the shape execution gets
-		# (controller.attach_provider_credential).
-		if reservation_id is None:
-			return None
-		from util.qpm.request import parse_execution_request
-		request = parse_execution_request(
-			{}, reservation_id=reservation_id, token=token)
-		self.require_managed_execution(request)
-		reservation_id = request.context.reservation_id
-		record = self.controller.provider_credential_for_reservation(
-			reservation_id, operation=operation)
-		return dict(record.get("secret") or {}, reservation_id=reservation_id)
-
 	def get_device_info(self, lib=None, token=None, reservation_id=None):
 		credential = self._reservation_credential(
 			reservation_id, token, "get_device_info")

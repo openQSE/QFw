@@ -86,21 +86,21 @@ def test_non_shim_provider_metadata_methods_accept_full_category_shape(
 		def __init__(self):
 			self.calls = []
 
-		def get_backend_info(self):
+		def get_backend_info(self, credential=None):
 			self.calls.append(("get_backend_info",))
 			return {
 				"backend": "iqm",
 				"metadata_supported": True,
 			}
 
-		def get_device_info(self):
+		def get_device_info(self, credential=None):
 			self.calls.append(("get_device_info",))
 			return {
 				"backend": "iqm",
 				"metadata_supported": True,
 			}
 
-		def get_dynamic_backend_info(self, calibration_set_id=None):
+		def get_dynamic_backend_info(self, calibration_set_id=None, credential=None):
 			self.calls.append((
 				"get_dynamic_backend_info", calibration_set_id))
 			return {
@@ -108,7 +108,7 @@ def test_non_shim_provider_metadata_methods_accept_full_category_shape(
 				"calibration_set_id": calibration_set_id,
 			}
 
-		def get_calibration_snapshot(self, calibration_set_id=None):
+		def get_calibration_snapshot(self, calibration_set_id=None, credential=None):
 			self.calls.append((
 				"get_calibration_snapshot", calibration_set_id))
 			return {
@@ -116,7 +116,7 @@ def test_non_shim_provider_metadata_methods_accept_full_category_shape(
 				"calibration_set_id": calibration_set_id,
 			}
 
-		def get_coupling_graph(self, calibration_set_id=None):
+		def get_coupling_graph(self, calibration_set_id=None, credential=None):
 			self.calls.append(("get_coupling_graph", calibration_set_id))
 			return {
 				"backend": "iqm",

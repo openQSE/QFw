@@ -404,9 +404,11 @@ class IQMServiceClient:
 			credential=credential).get_dynamic_quantum_architecture(
 				calibration_set_id)
 
-	def get_backend_info(self):
-		static = to_jsonable(self.get_static_architecture())
-		dynamic = to_jsonable(self.get_dynamic_architecture())
+	def get_backend_info(self, credential=None):
+		static = to_jsonable(
+			self.get_static_architecture(credential=credential))
+		dynamic = to_jsonable(
+			self.get_dynamic_architecture(credential=credential))
 		raw_payload = {
 			"static_architecture": static,
 			"dynamic_architecture": dynamic,
@@ -422,36 +424,41 @@ class IQMServiceClient:
 			"_raw_iqm": raw_payload,
 		}
 
-	def get_device_info(self):
-		static = to_jsonable(self.get_static_architecture())
-		dynamic = to_jsonable(self.get_dynamic_architecture())
+	def get_device_info(self, credential=None):
+		static = to_jsonable(
+			self.get_static_architecture(credential=credential))
+		dynamic = to_jsonable(
+			self.get_dynamic_architecture(credential=credential))
 		raw_payload = {
 			"static_architecture": static,
 			"dynamic_architecture": dynamic,
 		}
 		return self.normalize_qhw("device", raw_payload)
 
-	def get_dynamic_backend_info(self, calibration_set_id=None):
+	def get_dynamic_backend_info(self, calibration_set_id=None, credential=None):
 		dynamic = to_jsonable(
-			self.get_dynamic_architecture(calibration_set_id))
+			self.get_dynamic_architecture(
+				calibration_set_id, credential=credential))
 		return {
 			"backend": "iqm",
 			"metadata_supported": True,
 			"dynamic_architecture": dynamic,
 		}
 
-	def get_calibration_snapshot(self, calibration_set_id=None):
+	def get_calibration_snapshot(self, calibration_set_id=None, credential=None):
 		requested_calibration_set_id = parse_calibration_set_id(
 			calibration_set_id)
 		dynamic = to_jsonable(
-			self.get_dynamic_architecture(requested_calibration_set_id))
+			self.get_dynamic_architecture(
+				requested_calibration_set_id, credential=credential))
+		client = self.client(credential=credential)
 		calibration = fetch_iqm_section(
 			"calibration_set",
-			lambda: self.client().get_calibration_set(
+			lambda: client.get_calibration_set(
 				requested_calibration_set_id))
 		quality = fetch_iqm_section(
 			"quality_metric_set",
-			lambda: self.client().get_quality_metric_set(
+			lambda: client.get_quality_metric_set(
 				requested_calibration_set_id))
 		errors = {
 			result["name"]: result["error"]
@@ -466,10 +473,12 @@ class IQMServiceClient:
 		}
 		return self.normalize_qhw("calibration", raw_payload)
 
-	def get_coupling_graph(self, calibration_set_id=None):
-		static = to_jsonable(self.get_static_architecture())
+	def get_coupling_graph(self, calibration_set_id=None, credential=None):
+		static = to_jsonable(
+			self.get_static_architecture(credential=credential))
 		dynamic = to_jsonable(
-			self.get_dynamic_architecture(calibration_set_id))
+			self.get_dynamic_architecture(
+				calibration_set_id, credential=credential))
 		raw_payload = {
 			"static_architecture": static,
 			"dynamic_architecture": dynamic,
