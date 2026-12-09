@@ -190,21 +190,22 @@ def test_logs_level_defaults_off_and_fails_closed(monkeypatch):
         telemetry._logs_level()
 
 
+def _recording_logger_provider():
+    """A LoggerProvider that keeps every record it exports, and its exporter."""
+    logs, export = telemetry._logs_sdk()
+    exporter = export.InMemoryLogRecordExporter()
+    logger_provider = logs.LoggerProvider()
+    logger_provider.add_log_record_processor(
+        export.SimpleLogRecordProcessor(exporter))
+    return logger_provider, exporter
+
+
 def test_adopted_logger_provider_exports_root_logger_records_with_the_span():
     import logging
     pytest.importorskip("opentelemetry.sdk")
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
     from opentelemetry.sdk.trace import TracerProvider
-    try:
-        from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
-    except ImportError:  # older SDKs
-        from opentelemetry.sdk._logs.export import (
-            InMemoryLogExporter as InMemoryLogRecordExporter)
 
-    exporter = InMemoryLogRecordExporter()
-    logger_provider = LoggerProvider()
-    logger_provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+    logger_provider, exporter = _recording_logger_provider()
     root = logging.getLogger()
     before = list(root.handlers)
     telemetry.use_providers(
@@ -243,18 +244,9 @@ def test_adopted_logger_provider_exports_root_logger_records_with_the_span():
 def test_all_tier_carries_defw_internals_too():
     import logging
     pytest.importorskip("opentelemetry.sdk")
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
     from opentelemetry.sdk.trace import TracerProvider
-    try:
-        from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
-    except ImportError:  # older SDKs
-        from opentelemetry.sdk._logs.export import (
-            InMemoryLogExporter as InMemoryLogRecordExporter)
 
-    exporter = InMemoryLogRecordExporter()
-    logger_provider = LoggerProvider()
-    logger_provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+    logger_provider, exporter = _recording_logger_provider()
     logging.addLevelName(34, "DEFW_RPC")
     root = logging.getLogger()
     level_before = root.level
@@ -277,18 +269,9 @@ def test_all_tier_carries_defw_internals_too():
 def test_debug_tier_keeps_defw_internals_out():
     import logging
     pytest.importorskip("opentelemetry.sdk")
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
     from opentelemetry.sdk.trace import TracerProvider
-    try:
-        from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
-    except ImportError:  # older SDKs
-        from opentelemetry.sdk._logs.export import (
-            InMemoryLogExporter as InMemoryLogRecordExporter)
 
-    exporter = InMemoryLogRecordExporter()
-    logger_provider = LoggerProvider()
-    logger_provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+    logger_provider, exporter = _recording_logger_provider()
     logging.addLevelName(34, "DEFW_RPC")
     root = logging.getLogger()
     level_before = root.level
@@ -312,18 +295,9 @@ def test_debug_tier_keeps_defw_internals_out():
 def test_logs_tier_reattaches_after_defw_strips_the_root_handlers():
     import logging
     pytest.importorskip("opentelemetry.sdk")
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
     from opentelemetry.sdk.trace import TracerProvider
-    try:
-        from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
-    except ImportError:  # older SDKs
-        from opentelemetry.sdk._logs.export import (
-            InMemoryLogExporter as InMemoryLogRecordExporter)
 
-    exporter = InMemoryLogRecordExporter()
-    logger_provider = LoggerProvider()
-    logger_provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+    logger_provider, exporter = _recording_logger_provider()
     root = logging.getLogger()
     telemetry.use_providers(
         TracerProvider(), logger_provider=logger_provider,
@@ -349,18 +323,9 @@ def test_logs_tier_reattaches_after_defw_strips_the_root_handlers():
 def test_logs_tier_carries_qfw_lines_past_a_quiet_root_logger():
     import logging
     pytest.importorskip("opentelemetry.sdk")
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
     from opentelemetry.sdk.trace import TracerProvider
-    try:
-        from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
-    except ImportError:  # older SDKs
-        from opentelemetry.sdk._logs.export import (
-            InMemoryLogExporter as InMemoryLogRecordExporter)
 
-    exporter = InMemoryLogRecordExporter()
-    logger_provider = LoggerProvider()
-    logger_provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+    logger_provider, exporter = _recording_logger_provider()
     root = logging.getLogger()
     namespace = logging.getLogger("qfw")
     client = logging.getLogger("qfw.client")
@@ -404,8 +369,9 @@ def test_logs_tier_carries_qfw_lines_past_a_quiet_root_logger():
 def test_logs_tier_leaves_an_open_root_logger_alone():
     import logging
     pytest.importorskip("opentelemetry.sdk")
-    from opentelemetry.sdk._logs import LoggerProvider
     from opentelemetry.sdk.trace import TracerProvider
+
+    logs, _ = telemetry._logs_sdk()
 
     root = logging.getLogger()
     namespace = logging.getLogger("qfw")
@@ -414,7 +380,7 @@ def test_logs_tier_leaves_an_open_root_logger_alone():
     namespace.setLevel(logging.NOTSET)
     try:
         telemetry.use_providers(
-            TracerProvider(), logger_provider=LoggerProvider(),
+            TracerProvider(), logger_provider=logs.LoggerProvider(),
             logs_level=logging.DEBUG)
         # Already open through the root: the namespace gets no level of its
         # own, so a process that manages its logging sees no change.
@@ -423,6 +389,53 @@ def test_logs_tier_leaves_an_open_root_logger_alone():
         telemetry.shutdown()
         root.setLevel(root_level)
         namespace.setLevel(namespace_level)
+
+
+def test_log_handler_maps_levels_as_the_sdk_did():
+    pytest.importorskip("opentelemetry.sdk")
+    from qfw_telemetry._log_handler import severity_number
+
+    # Python level -> OpenTelemetry severity number, the SDK's own table.
+    # DEFw's categories, 30 to 35, land in WARN to WARN4.
+    expected = {0: 0, 9: 0, 10: 5, 11: 6, 12: 7, 13: 8, 19: 8, 20: 9,
+                30: 13, 31: 14, 33: 16, 35: 16, 40: 17, 50: 21, 53: 24,
+                60: 24}
+    assert {level: severity_number(level).value
+            for level in expected} == expected
+
+
+def test_log_handler_carries_severity_location_exception_and_extras():
+    import logging
+    pytest.importorskip("opentelemetry.sdk")
+    from opentelemetry.sdk.trace import TracerProvider
+
+    logger_provider, exporter = _recording_logger_provider()
+    telemetry.use_providers(
+        TracerProvider(), logger_provider=logger_provider,
+        logs_level=logging.WARNING)
+    try:
+        try:
+            raise ValueError("too many shots")
+        except ValueError:
+            logging.getLogger("qfw.client").warning(
+                "circuit %s refused", "c-9", exc_info=True,
+                extra={"qfw.circuit.id": "c-9"})
+    finally:
+        telemetry.shutdown()
+
+    [record] = [r.log_record for r in exporter.get_finished_logs()]
+    assert record.body == "circuit c-9 refused"
+    assert record.severity_text == "WARN"
+    assert record.severity_number.value == 13
+    attributes = dict(record.attributes)
+    assert attributes["qfw.circuit.id"] == "c-9"
+    assert attributes["exception.type"] == "ValueError"
+    assert attributes["exception.message"] == "too many shots"
+    assert "ValueError: too many shots" in attributes["exception.stacktrace"]
+    assert attributes["code.file.path"] == __file__
+    assert attributes["code.function.name"] == (
+        "test_log_handler_carries_severity_location_exception_and_extras")
+    assert isinstance(attributes["code.line.number"], int)
 
 
 def _attr_value(value):

@@ -41,7 +41,7 @@ QFW_TELEMETRY_TRANSPORT  0 | 1                    (default: 0)
 QFW_TELEMETRY_LOGS       off | error | warning | info | debug | all (default: off)
 QFW_TELEMETRY_ENDPOINT   the collector's OTLP/HTTP base URL, otlp profile
 
-The logs tier is the optional third signal. With a level set, the SDK's
+The logs tier is the optional third signal. With a level set, QFw's
 logging handler joins the root logger, so every record Python's logging
 carries at that level or above is exported with the trace and span ids of
 whatever span is current when it is written. That is how a log line is
@@ -369,23 +369,44 @@ def _otlp_span_processor():
 	return BatchSpanProcessor(exporter)
 
 
-def _otlp_log_processor():
-	from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-	from opentelemetry.exporter.otlp.proto.http._log_exporter import (
-		OTLPLogExporter)
+def _logs_sdk():
+	"""
+	The logs SDK module and its export module, wherever this release keeps
+	them.
 
+	1.46 declared the logs signal stable as opentelemetry.sdk.logs and kept
+	opentelemetry.sdk._logs only as a deprecated alias, to be removed in a
+	later release. 1.44 and 1.45 have only the private name.
+	"""
+	try:
+		from opentelemetry.sdk import logs
+		from opentelemetry.sdk.logs import export
+	except ImportError:
+		from opentelemetry.sdk import _logs as logs
+		from opentelemetry.sdk._logs import export
+	return logs, export
+
+
+def _otlp_log_processor():
+	try:  # 1.46 and later
+		from opentelemetry.exporter.otlp.proto.http.log_exporter import (
+			OTLPLogExporter)
+	except ImportError:  # 1.44 and 1.45
+		from opentelemetry.exporter.otlp.proto.http._log_exporter import (
+			OTLPLogExporter)
+
+	_, export = _logs_sdk()
 	exporter = OTLPLogExporter(endpoint=_otlp_endpoint("v1/logs"))
-	return BatchLogRecordProcessor(exporter)
+	return export.BatchLogRecordProcessor(exporter)
 
 
 def _file_log_processor(service_name):
-	from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-
 	from ._otlp_json import OtlpJsonFileLogExporter
 
+	_, export = _logs_sdk()
 	stream = _open_export_stream(service_name, "logs")
 	_STATE.streams.append(stream)
-	return BatchLogRecordProcessor(OtlpJsonFileLogExporter(stream))
+	return export.BatchLogRecordProcessor(OtlpJsonFileLogExporter(stream))
 
 
 class _LogSourceFilter(logging.Filter):
@@ -410,24 +431,19 @@ class _LogSourceFilter(logging.Filter):
 
 def _install_log_handler(logger_provider, level, keep_internals=False):
 	"""
-	Put the SDK's handler on the root logger at the given level.
+	Put QFw's log handler on the root logger at the given level.
 
 	The root logger's own level still applies first: a record below it never
 	reaches any handler, this one included. The handler only narrows further.
 	The one exception is QFw's own namespace, which the tier opens to its
 	level, see _open_log_namespace.
+
+	The handler is QFw's own because the SDK removed its LoggingHandler in
+	1.46, see _log_handler.
 	"""
-	# The SDK marks this handler deprecated in favour of the one in
-	# opentelemetry-instrumentation-logging, a package QFw does not carry.
-	# It still works and needs nothing else; revisit when the logs signal
-	# is declared stable.
-	import warnings
+	from ._log_handler import LogHandler
 
-	with warnings.catch_warnings():
-		warnings.simplefilter("ignore", DeprecationWarning)
-		from opentelemetry.sdk._logs import LoggingHandler
-
-		handler = LoggingHandler(level=level, logger_provider=logger_provider)
+	handler = LogHandler(logger_provider, level=level)
 	handler.addFilter(_LogSourceFilter(keep_internals))
 	logging.getLogger().addHandler(handler)
 	_open_log_namespace(level)
@@ -613,9 +629,8 @@ def configure(service_name, service_version=None, role=None, attributes=None):
 
 		logs_level = _logs_level()
 		if logs_level is not None:
-			from opentelemetry.sdk._logs import LoggerProvider
-
-			logger_provider = LoggerProvider(resource=resource)
+			logs, _ = _logs_sdk()
+			logger_provider = logs.LoggerProvider(resource=resource)
 			logger_provider.add_log_record_processor(
 				_otlp_log_processor() if profile == PROFILE_OTLP
 				else _file_log_processor(service_name))

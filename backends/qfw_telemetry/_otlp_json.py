@@ -29,15 +29,23 @@ import json
 import threading
 
 from google.protobuf.json_format import MessageToDict
-from opentelemetry.exporter.otlp.proto.common._log_encoder import encode_logs
 from opentelemetry.exporter.otlp.proto.common.metrics_encoder import (
 	encode_metrics)
 from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
-try:  # the SDK renamed these while the logs signal settles
-	from opentelemetry.sdk._logs.export import (
-		LogRecordExporter as LogExporter, LogRecordExportResult as LogExportResult)
+# 1.46 made the logs signal stable under public names and kept the private
+# ones only as deprecated aliases; 1.44 and 1.45 have only the private ones.
+try:
+	from opentelemetry.exporter.otlp.proto.common.log_encoder import (
+		encode_logs)
 except ImportError:
-	from opentelemetry.sdk._logs.export import LogExporter, LogExportResult
+	from opentelemetry.exporter.otlp.proto.common._log_encoder import (
+		encode_logs)
+try:
+	from opentelemetry.sdk.logs.export import (
+		LogRecordExporter, LogRecordExportResult)
+except ImportError:
+	from opentelemetry.sdk._logs.export import (
+		LogRecordExporter, LogRecordExportResult)
 from opentelemetry.sdk.metrics.export import (
 	AggregationTemporality, MetricExporter, MetricExportResult)
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
@@ -125,7 +133,7 @@ class OtlpJsonFileMetricExporter(MetricExporter):
 		pass
 
 
-class OtlpJsonFileLogExporter(LogExporter):
+class OtlpJsonFileLogExporter(LogRecordExporter):
 	"""Writes each exported batch of log records as one OTLP/JSON line."""
 
 	def __init__(self, stream):
@@ -134,17 +142,19 @@ class OtlpJsonFileLogExporter(LogExporter):
 
 	def export(self, batch):
 		if not batch:
-			return LogExportResult.SUCCESS
+			return LogRecordExportResult.SUCCESS
 		try:
 			_write(self._stream, self._lock, encode_logs(batch))
 		except Exception:
-			return LogExportResult.FAILURE
-		return LogExportResult.SUCCESS
+			return LogRecordExportResult.FAILURE
+		return LogRecordExportResult.SUCCESS
 
 	def force_flush(self, timeout_millis=30000):
 		return True
 
-	def shutdown(self):
+	# From 1.46 the SDK passes timeout_millis to shutdown, and asks exporters
+	# to accept other keywords as well.
+	def shutdown(self, timeout_millis=30000, **kwargs):
 		pass
 
 

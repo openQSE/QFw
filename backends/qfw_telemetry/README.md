@@ -176,7 +176,7 @@ A test asserts 32 and 16 character hex so this cannot regress silently.
 
 ## The logs tier
 
-`QFW_TELEMETRY_LOGS=<level>` puts the SDK's logging handler on the root
+`QFW_TELEMETRY_LOGS=<level>` puts QFw's logging handler on the root
 logger. Every record Python's logging carries at that level or above is
 exported as an OTLP log record on the same resource as the spans, stamped
 with the trace and span ids of the span current when it was written. No
