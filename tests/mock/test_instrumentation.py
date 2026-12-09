@@ -79,13 +79,7 @@ def recording():
 		InMemorySpanExporter)
 	from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
-	from opentelemetry.sdk._logs import LoggerProvider
-	from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
-	try:
-		from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
-	except ImportError:  # older SDKs
-		from opentelemetry.sdk._logs.export import (
-			InMemoryLogExporter as InMemoryLogRecordExporter)
+	logs, logs_export = qfw_telemetry._logs_sdk()
 
 	exporter = InMemorySpanExporter()
 	tracer_provider = TracerProvider(sampler=ALWAYS_ON)
@@ -93,10 +87,10 @@ def recording():
 	reader = InMemoryMetricReader()
 	meter_provider = MeterProvider(metric_readers=[reader])
 	# The logs tier too, at the level that carries every DEFw line.
-	log_exporter = InMemoryLogRecordExporter()
-	logger_provider = LoggerProvider()
+	log_exporter = logs_export.InMemoryLogRecordExporter()
+	logger_provider = logs.LoggerProvider()
 	logger_provider.add_log_record_processor(
-		SimpleLogRecordProcessor(log_exporter))
+		logs_export.SimpleLogRecordProcessor(log_exporter))
 	qfw_telemetry.use_providers(
 		tracer_provider, meter_provider,
 		logger_provider=logger_provider, logs_level=logging.DEBUG)
