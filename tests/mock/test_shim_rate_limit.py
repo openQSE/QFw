@@ -43,7 +43,10 @@ from defw_exception import DEFwExecutionError  # noqa: E402
 from svc_lib_qpm import svc_qrc  # noqa: E402
 from svc_lib_qpm.drivers import qdmi_driver, qrmi_driver  # noqa: E402
 from svc_lib_qpm.drivers.qrmi_driver import QrmiDriver  # noqa: E402
-from tests.mock.fakes import FakeSchedulerContext  # noqa: E402
+from tests.mock.fakes import (  # noqa: E402
+	FakeAdmissionContext,
+	FakeSchedulerContext,
+)
 from util.qpm.controller import (  # noqa: E402
 	QPM_TASK_QUEUED,
 	_clear_target_controllers_for_tests,
@@ -419,43 +422,6 @@ def test_qdmi_status_polls_back_off_too(monkeypatch):
 
 # --- max-concurrent-jobs: the QPM's dispatch limit ---------------------------
 
-class _Admission:
-	# Admits everything, so the dispatch limit is all that holds work back.
-	available = True
-
-	def __init__(self, threading_mode):
-		self.threading = threading_mode
-		self.profiles = []
-
-	def register_device_profile(self, profile):
-		self.profiles.append(dict(profile))
-
-	def set_policy(self, device_id, policy_name, options=None):
-		pass
-
-	def set_estimator(self, device_id, estimator_name, options=None):
-		pass
-
-	def get_reservation_record(self, reservation_id):
-		return {
-			"reservation_id": reservation_id,
-			"state": "active",
-			"expires_at_ns": 0,
-		}
-
-	def authorize_usage_request(self, reservation_id, usage):
-		return {"status": "accepted", "reservation_id": reservation_id}
-
-	def consume_usage_request(self, reservation_id, usage):
-		return {"status": "accepted", "reservation_id": reservation_id}
-
-	def return_usage_request(self, reservation_id, usage):
-		pass
-
-	def record_actual_request(self, reservation_id, actual):
-		pass
-
-
 class _Event:
 	# Stands in for api_events.Event, which the mock conftest stubs without
 	# arguments. The QPM controller reads a pushed result through these two.
@@ -527,13 +493,11 @@ def shim_qpm(monkeypatch):
 			shim_descriptor, "resolve_descriptor",
 			lambda device_id=None: dict(descriptor))
 		monkeypatch.setattr(
-			svc_qrc, "resolve_descriptor", lambda: dict(descriptor))
-		monkeypatch.setattr(
 			svc_qrc, "Frontend",
 			lambda drivers, descriptor: frontend or _Frontend())
 		monkeypatch.setattr(svc_qrc, "Event", _Event)
 		return QPM(
-			start=False, admission_context_factory=_Admission,
+			start=False, admission_context_factory=FakeAdmissionContext,
 			scheduler_context_factory=FakeSchedulerContext)
 
 	yield build
@@ -563,7 +527,7 @@ def test_the_device_limit_is_max_concurrent_jobs(shim_qpm, keys, expected):
 def test_a_max_concurrent_jobs_that_is_not_a_count_stops_the_service(
 		monkeypatch, value):
 	from svc_lib_qpm import descriptor as shim_descriptor
-	from svc_lib_qpm.svc_qpm import QPM
+	from svc_lib_qpm.svc_qpm import max_concurrent_jobs
 	monkeypatch.setattr(
 		shim_descriptor, "resolve_descriptor", lambda device_id=None: {
 			"id": "q20", "max_concurrent_jobs": value})
@@ -572,7 +536,7 @@ def test_a_max_concurrent_jobs_that_is_not_a_count_stops_the_service(
 			DEFwExecutionError,
 			match="max-concurrent-jobs for device 'q20' must be a whole "
 			"number of jobs, at least 1"):
-		QPM.__new__(QPM)._max_concurrent_jobs()
+		max_concurrent_jobs(shim_descriptor.resolve_descriptor())
 
 
 @pytest.mark.parametrize("max_inflight,limit,most", [

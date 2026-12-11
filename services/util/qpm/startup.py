@@ -11,6 +11,7 @@ from defw_exception import DEFwError
 import util.qpm.util_qpm as uq
 from .controller import find_target_controller
 from util import instrumentation
+from . import service_requests
 
 
 OPERATION_MODE_ENV = "QFW_QPM_OPERATION_MODE"
@@ -267,6 +268,22 @@ def _invalidate_registration(defw_module, event):
 
 def _registration_required():
 	return _local_registration_required() or _site_registration_required()
+
+
+def refresh_directory_registration(defw_module=None):
+	if defw_module is None:
+		import defw as defw_module
+	with _site_registration_lock:
+		for state_attr in (
+			SITE_REGISTRATION_STATE_ATTR,
+			LOCAL_REGISTRATION_STATE_ATTR,
+		):
+			state = getattr(defw_module, state_attr, None)
+			if isinstance(state, dict):
+				state.clear()
+	return (
+		_local_registration_ready(defw_module) and
+		_site_registration_ready(defw_module))
 
 
 def _maintain_registration(defw_module):
@@ -695,9 +712,11 @@ def _start_wait_thread(defw_module, message, timeout=None):
 	thread.start()
 
 
-def initialize_qpm_service(defw_module, message):
+def initialize_qpm_service(defw_module, message, reload_device_entry=None):
 	if uq.qpm_initialized:
 		return "already-initialized"
+
+	service_requests.start_request_watcher(reload_device_entry)
 
 	_install_defw_directory_lifecycle_hook()
 	_install_defw_peer_lifecycle_hook(defw_module)

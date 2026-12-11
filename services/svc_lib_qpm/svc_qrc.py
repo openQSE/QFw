@@ -4,7 +4,6 @@
 
 from api_events import Event
 from defw_exception import DEFwExecutionError
-from .descriptor import resolve_descriptor
 from .frontend import Frontend
 from .drivers.qrmi_driver import QrmiDriver
 from .drivers.qdmi_driver import QdmiDriver
@@ -49,7 +48,7 @@ def _result_envelope(output):
 
 
 class QRC:
-	def __init__(self, start=True):
+	def __init__(self, descriptor, start=True):
 		self.shutdown_workers = False
 		self.circuit_results = []
 		self.circuit_results_lock = threading.Lock()
@@ -67,7 +66,6 @@ class QRC:
 		# Per-resource descriptor drives the bifurcation: only the libraries
 		# wired for this resource get a driver, and the Frontend routes each
 		# call per the descriptor's caps (QFW_QPU_IFACE_PREF breaks ties).
-		descriptor = resolve_descriptor()
 		drivers = [_DRIVER_FACTORY[name](descriptor)
 				for name in descriptor.get("libraries", [])
 				if name in _DRIVER_FACTORY]
@@ -215,6 +213,11 @@ class QRC:
 			return "not-found"
 		cancel_event.set()
 		return "cancelled"
+
+	def update_descriptor(self, descriptor):
+		for driver in self._drivers:
+			driver.update_descriptor(descriptor)
+		self._descriptor = descriptor
 
 	def evict_reservation_client(self, reservation_id):
 		# The QPM controller's provider credential evictor: UTIL_QPM wires in

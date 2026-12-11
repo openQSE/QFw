@@ -28,6 +28,7 @@ def _job_status(status):
 
 
 class QdmiDriver(BaseDriver):
+	profile_for = staticmethod(profile_for)
 	name = "qdmi"
 	CAPABILITIES = frozenset({
 		"get_backend_info",

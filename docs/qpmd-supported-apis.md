@@ -115,7 +115,8 @@ paths.
 | --- | --- |
 | `test` | Report structured RPC, initialization, and process liveness without submitting provider work. |
 | `is_ready` | Report whether the service is initialized, provider-ready, and accepting requests. |
-| `get_service_status` | Return service lifecycle state, readiness, active reservation and task counts, provider state, and shutdown state. |
-| `get_service_summary` | Return a compact operational summary of QPMd readiness, activity, maintenance state, assigned hosts, and timestamp. |
+| `get_service_status` | Return service lifecycle state, readiness, active reservation and task counts, provider state, and shutdown state. A shim QPM adds `device_entry`, as in `get_service_summary`. |
+| `get_service_summary` | Return a compact operational summary of QPMd readiness, activity, maintenance state, assigned hosts, and timestamp. A shim QPM adds `device_entry`, the device-access entry it read at start and whether the file has changed since. |
+| `reload_device_entry` | Read the device-access entry again and apply what a running QPM can. Return the changed keys, the keys that need a restart, and the new `device_entry`. A QPM without an entry applies nothing. |
 | `reconcile_runtime_state` | Repair runtime mappings and accounting, then record the audit reason and reconciliation summary. |
 | `shutdown` | Quiesce or gracefully drain the service before asynchronous service termination. |
