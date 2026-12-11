@@ -207,6 +207,23 @@ def test_reload_refuses_a_bad_entry(shim_qpm, device_access_file):
 	assert _driver(shim_qpm)._descriptor["url"] == FIRST_URL
 
 
+def test_reload_applies_nothing_when_admission_refuses_the_limits(
+		shim_qpm, device_access_file, monkeypatch):
+	def refuse(profile):
+		raise RuntimeError("device has active reservations")
+
+	monkeypatch.setattr(
+		shim_qpm.controller.admission_context, "register_device_profile", refuse)
+	device_access_file.write_text(_device_access(url=SECOND_URL, max_shots=500))
+
+	with pytest.raises(RuntimeError, match="active reservations"):
+		_reload(shim_qpm)
+
+	assert device_entry.process_device_entry().descriptor["url"] == FIRST_URL
+	assert _driver(shim_qpm)._descriptor["url"] == FIRST_URL
+	assert shim_qpm.controller.device_profile["max_shots"] == 1000
+
+
 def test_reload_reregisters_a_changed_entry(shim_qpm, device_access_file):
 	refreshes = []
 	device_access_file.write_text(_device_access(num_qubits=54))

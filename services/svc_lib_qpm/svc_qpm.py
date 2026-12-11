@@ -93,10 +93,6 @@ class QPM(UTIL_QPM):
 	def configure_device_limits(self, descriptor):
 		return self.configure_device_profile(**device_limits(descriptor))
 
-	def apply_device_descriptor(self, descriptor):
-		self.qrc.update_descriptor(descriptor)
-		self.configure_device_limits(descriptor)
-
 	def reload_device_entry(self, token=None):
 		from .reload import reload_device_entry
 		return reload_device_entry(

@@ -35,9 +35,11 @@ def reload_device_entry(qpm=None, refresh_registration=None):
 		applied = not restart_required
 		if applied:
 			_validate(current)
+			if qpm is not None:
+				qpm.configure_device_limits(current.descriptor)
 			device_entry.replace_process_device_entry(current)
 			if qpm is not None:
-				qpm.apply_device_descriptor(current.descriptor)
+				qpm.qrc.update_descriptor(current.descriptor)
 			if changed and refresh_registration is not None:
 				refresh_registration()
 		return {
