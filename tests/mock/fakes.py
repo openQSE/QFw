@@ -317,12 +317,14 @@ class FakeAdmissionContext:
 	def __init__(self, threading_mode):
 		self.threading = threading_mode
 		self.profiles = []
+		self.policies = {}
 
 	def register_device_profile(self, profile):
 		self.profiles.append(dict(profile))
+		self.policies.pop(profile["device_id"], None)
 
 	def set_policy(self, device_id, policy_name, options=None):
-		pass
+		self.policies[device_id] = policy_name
 
 	def set_estimator(self, device_id, estimator_name, options=None):
 		pass

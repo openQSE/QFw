@@ -1714,8 +1714,13 @@ class QPMTargetController:
 					"version": self.admission_config_versions["device_profile"],
 					"device_profile": dict(self.device_profile),
 				}
-			register_device_profile(self.admission_context, normalized)
+			previous = self.device_profile
 			self.device_profile = normalized
+			try:
+				self._register_device_profile_keeping_policy()
+			except Exception:
+				self.device_profile = previous
+				raise
 			version = self._bump_admission_config_version("device_profile")
 			return {
 				"status": "accepted",
@@ -2692,19 +2697,31 @@ class QPMTargetController:
 			"time_span_ns")
 		return {"device_rate": rate, "time_span_ns": window}
 
+	def _register_device_profile_keeping_policy(self):
+		if not self.admission_configuration:
+			register_device_profile(self.admission_context, self.device_profile)
+			return
+		configuration, profile = self._normalize_admission_configuration(
+			self.admission_configuration)
+		self._apply_admission_configuration(configuration, profile)
+		self.device_profile = profile
+
+	def _apply_admission_configuration(self, configuration, profile):
+		register_device_profile(self.admission_context, profile)
+		set_estimator(
+			self.admission_context, configuration["device_id"],
+			configuration["estimator"], policy=configuration["policy"],
+			device_profile=profile)
+		set_policy(
+			self.admission_context, configuration["device_id"],
+			configuration["policy"], estimator=configuration["estimator"],
+			device_profile=profile)
+
 	def _restore_admission_configuration(self, configuration, profile):
 		if not configuration or profile is None:
 			return
 		try:
-			register_device_profile(self.admission_context, profile)
-			set_estimator(
-				self.admission_context, configuration["device_id"],
-				configuration["estimator"], policy=configuration["policy"],
-				device_profile=profile)
-			set_policy(
-				self.admission_context, configuration["device_id"],
-				configuration["policy"], estimator=configuration["estimator"],
-				device_profile=profile)
+			self._apply_admission_configuration(configuration, profile)
 		except Exception:
 			pass
 

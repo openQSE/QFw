@@ -165,6 +165,25 @@ def test_reload_restores_limits_changed_through_the_api(shim_qpm):
 	assert shim_qpm.get_device_profile()["device_profile"]["max_shots"] == 1000
 
 
+def test_reload_keeps_the_admission_policy(shim_qpm, device_access_file):
+	device_access_file.write_text(_device_access(max_shots=500))
+
+	_reload(shim_qpm)
+
+	admission = shim_qpm.controller.admission_context
+	device_id = shim_qpm.controller.device_profile["device_id"]
+	assert admission.profiles[-1]["max_shots"] == 500
+	assert admission.policies[device_id] == "unlimited"
+
+
+def test_a_limit_change_through_the_api_keeps_the_admission_policy(shim_qpm):
+	shim_qpm.configure_device_profile(max_shots=5)
+
+	admission = shim_qpm.controller.admission_context
+	device_id = shim_qpm.controller.device_profile["device_id"]
+	assert admission.policies[device_id] == "unlimited"
+
+
 def test_reload_refuses_a_provider_change(shim_qpm, device_access_file):
 	device_access_file.write_text(
 		_device_access(provider="pasqal", url=SECOND_URL))
