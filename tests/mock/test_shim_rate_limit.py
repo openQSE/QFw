@@ -95,10 +95,11 @@ class _Resource:
 	# times before they go through. Its job reports states in turn, and the
 	# last one from then on.
 	def __init__(self, start=0, status=0, result=0, message=IQM_429,
-			states=("Completed",)):
+			states=("Completed",), result_payload=RESULT):
 		self.refusals = {
 			"task_start": start, "task_status": status, "task_result": result}
 		self.message = message
+		self.result_payload = result_payload
 		self.states = list(states)
 		self.reads = 0
 		self.calls = collections.Counter()
@@ -120,7 +121,7 @@ class _Resource:
 
 	def task_result(self, job_id):
 		self._call("task_result")
-		return types.SimpleNamespace(value=json.dumps(RESULT))
+		return types.SimpleNamespace(value=json.dumps(self.result_payload))
 
 	def task_stop(self, job_id):
 		self.stopped.append(job_id)
@@ -276,6 +277,55 @@ def test_a_refused_status_poll_is_waited_out_and_made_again(monkeypatch):
 	assert resource.calls["task_status"] == 3
 	# A wait is never shorter than the poll interval.
 	assert clock.sleeps == [3.0, 4.0]
+
+
+def test_ibm_status_errors_keep_the_same_job_and_fixed_interval(monkeypatch):
+	clock = _fake_waits(monkeypatch)
+	ibm_result = {"results": [{"data": RESULT}]}
+	resource = _Resource(
+		status=2, states=("Running", "Running", "Completed"),
+		message="error in reqwest: error sending request for url",
+		result_payload=ibm_result)
+	driver = _driver(resource, provider="ibm", poll_interval_seconds=3,
+		resource_type="IBMQiskitRuntimeService")
+	monkeypatch.setattr(driver._profile, "_build_backend_target", lambda *_: ({}, {}))
+	monkeypatch.setattr(driver._profile, "_build_ibm_payload", lambda *_: "payload")
+	monkeypatch.setitem(sys.modules, "qhw_ibm", types.SimpleNamespace(
+		normalize_result=lambda raw, device_id: raw))
+
+	result = driver.run_circuit(
+		_circuit(poll_interval=None, circuit={"format": "qpy"}))
+
+	assert result["raw_results"] == ibm_result
+	assert result["job"]["id"] == "job-1"
+	assert resource.calls == {"task_start": 1, "task_status": 5, "task_result": 1}
+	assert clock.sleeps == [3.0, 3.0, 3.0, 3.0]
+
+
+def test_ibm_failed_status_is_terminal_after_a_status_error(monkeypatch):
+	clock = _fake_waits(monkeypatch)
+	resource = _Resource(status=1, states=("Failed",), message="connection reset")
+
+	status = _driver(resource)._poll_task("job-1", 20, 2.0, retry_errors=True)
+
+	assert status == "failed"
+	assert resource.calls["task_status"] == 2
+	assert clock.sleeps == [2.0]
+
+
+def test_ibm_status_errors_until_deadline_report_the_last_error(monkeypatch):
+	clock = _fake_waits(monkeypatch)
+	resource = _Resource(status=ALWAYS, message="connection reset")
+
+	with pytest.raises(
+			DEFwExecutionError,
+			match="timed out after 5.0s .*last status query failed: connection reset"):
+		_driver(resource, job_timeout_seconds=5)._run_sampler_payload(
+			"payload", _circuit(poll_interval=2.0), retry_status_errors=True)
+
+	assert resource.calls == {"task_start": 1, "task_status": 4}
+	assert resource.stopped == ["job-1"]
+	assert clock.sleeps == [2.0, 2.0, 1.0]
 
 
 def test_polls_refused_until_the_timeout_stop_the_job(monkeypatch):

@@ -666,7 +666,11 @@ class IbmQrmiProfile(QrmiProfile):
 			target, target_config_json = self._build_backend_target(driver, source)
 		with instrumentation.qpm_transpile():
 			payload = self._build_ibm_payload(driver, source, target)
-		result_json, job = driver._run_sampler_payload(payload, source)
+		type_name = (driver._descriptor.get("resource_type")
+			or driver._descriptor.get("resource-type"))
+		result_json, job = driver._run_sampler_payload(
+			payload, source,
+			retry_status_errors=type_name == "IBMQiskitRuntimeService")
 
 		# Update last_job with IBM measurements.
 		if job is not None:

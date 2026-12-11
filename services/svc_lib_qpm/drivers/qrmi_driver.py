@@ -720,7 +720,8 @@ class QrmiDriver(BaseDriver):
 					f"{rate_limit.retries} retries") from exc
 
 	def _run_sampler_payload(self, payload, source, delete_finished=True,
-			default_timeout=DEFAULT_JOB_TIMEOUT_SECONDS):
+			default_timeout=DEFAULT_JOB_TIMEOUT_SECONDS,
+			retry_status_errors=False):
 		# Submit the SamplerV2 payload via QRMI task_start -> poll to
 		# completion -> fetch task_result JSON. Time is measured along the way.
 		# delete_finished says whether task_stop deletes a finished task. It
@@ -784,7 +785,7 @@ class QrmiDriver(BaseDriver):
 			status = self._poll_task(
 				job_id, timeout, poll, credential=credential,
 				cancel_event=cancel_event, deadline=deadline,
-				backoff=backoff)
+				backoff=backoff, retry_errors=retry_status_errors)
 		except BaseException:
 			collect.__exit__(*sys.exc_info())
 			raise
@@ -842,7 +843,8 @@ class QrmiDriver(BaseDriver):
 		return result_json, job
 
 	def _poll_task(self, job_id, timeout, poll, credential=None,
-			cancel_event=None, deadline=None, backoff=False):
+			cancel_event=None, deadline=None, backoff=False,
+			retry_errors=False):
 		# Poll QRMI task_status until a terminal state, and return
 		# completed, failed or cancelled.
 		#
@@ -859,12 +861,16 @@ class QrmiDriver(BaseDriver):
 		# poll is the first wait between polls. With backoff, each poll that
 		# finds the job unfinished doubles it (poll_schedule). No wait runs
 		# past the deadline, so the last poll is made when it runs out.
+		# IBM Cloud uses a fixed polling interval and keeps reading the same
+		# job when a status request fails.
 		if deadline is None and timeout is not None:
 			deadline = time.monotonic() + max(timeout, 0.0)
 		rate_limit = _RateLimit("task_status", deadline, cancel_event)
+		backoff = backoff and not retry_errors
 		wait = poll
 		polls = 0
 		state = None
+		last_error = None
 		while True:
 			if cancel_event is not None and cancel_event.is_set():
 				self._stop_task(job_id, credential=credential)
@@ -872,32 +878,41 @@ class QrmiDriver(BaseDriver):
 			try:
 				raw = self._qpu(credential=credential).task_status(job_id)
 			except Exception as exc:
-				if not _rate_limited(exc):
+				if _rate_limited(exc):
+					if rate_limit.wait(at_least=wait) or rate_limit.cancelled():
+						continue
+					raise self._timed_out(
+						job_id, timeout,
+						"its status polls were rate-limited" if state is None
+						else f"last status {state!r}, then rate-limited",
+						credential=credential) from exc
+				if not retry_errors:
 					raise self._qrmi_error(
 						exc, "QRMI task_status failed") from exc
-				# A cancel that ended the wait is the loop's to handle.
-				if rate_limit.wait(at_least=wait) or rate_limit.cancelled():
-					continue
-				raise self._timed_out(
-					job_id, timeout,
-					"its status polls were rate-limited" if state is None
-					else f"last status {state!r}, then rate-limited",
-					credential=credential) from exc
-			rate_limit.retries = 0
-			state = _status_str(raw)
-			polls += 1
-			instrumentation.add_event("poll", {"qfw.vendor.status": state})
-			instrumentation.set_attribute(instrumentation.ATTR_POLL_COUNT, polls)
-			if "complet" in state:
-				return "completed"
-			if "fail" in state or "error" in state:
-				return "failed"
-			if "cancel" in state:
-				return "cancelled"
+				if last_error is None:
+					logging.warning(
+						"shim: QRMI task_status for job %s failed (%s). "
+						"Continuing to poll", job_id, type(exc).__name__)
+				last_error = exc
+			else:
+				last_error = None
+				rate_limit.retries = 0
+				state = _status_str(raw)
+				polls += 1
+				instrumentation.add_event("poll", {"qfw.vendor.status": state})
+				instrumentation.set_attribute(instrumentation.ATTR_POLL_COUNT, polls)
+				if "complet" in state:
+					return "completed"
+				if "fail" in state or "error" in state:
+					return "failed"
+				if "cancel" in state:
+					return "cancelled"
 			if deadline is not None and time.monotonic() >= deadline:
+				last = f"last status {state!r}"
+				if last_error is not None:
+					last += f", last status query failed: {last_error}"
 				raise self._timed_out(
-					job_id, timeout, f"last status {state!r}",
-					credential=credential)
+					job_id, timeout, last, credential=credential) from last_error
 			pause = max(wait, 0.0)
 			if deadline is not None:
 				pause = min(pause, max(deadline - time.monotonic(), 0.0))
