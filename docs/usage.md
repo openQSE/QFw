@@ -987,6 +987,30 @@ process. The QPM reads that file and its referenced credential database.
 Applications use the client-readable directory information from `site.yaml`;
 they do not receive the device-access path or its credential contents.
 
+A shim QPM reads its device entry when it starts and builds its drivers,
+limits and directory record from that reading.
+[`qfw-device-access.yaml(5)`](../man/man5/qfw-device-access.yaml.5) lists when
+each key reaches a running QPM:
+
+| When | Keys |
+| --- | --- |
+| Next reservation | `url`, `provider-device-id`, `credential-db`, `credential-provider`, and the credential database |
+| `qfw-qpm-svc reload` | Every other key except those below |
+| Restart | `provider`, `libraries`, `preference`, `execution-owner`, `caps`, `resource-type`, the device id |
+
+`qfw-qpm-svc reload --run-dir <dir>` asks each running QPM to read its entry
+again, and `systemctl reload qfw-qpm@<id>` runs it. A reload that finds a
+restart key changed applies nothing and names the key. A reload also sets
+`max-shots` and `max-concurrent-jobs` back to the file's values.
+`qfw-qpm-svc stop --graceful` lets each QPM finish its active tasks before it
+stops, and the systemd unit stops that way.
+
+`get_service_status` and `get_service_summary` report the entry the QPM holds
+under `device_entry`: the device id, the file path, the file's SHA-256, when it
+was read, `file_changed`, `device_profile_version`, and
+`device_profile_matches_entry`, which is false once the admission API has
+changed the limits.
+
 ### User Configuration
 
 The user selects a Python environment and runtime profile. The runtime controls

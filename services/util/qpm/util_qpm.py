@@ -51,6 +51,13 @@ QPM_CATEGORY_API_BINDINGS = (
 qpm_initialized = False
 qpm_shutdown = False
 qpm_directory_registered = False
+running_qpm = None
+NO_DEVICE_ENTRY_RELOAD = {
+	"applied": False,
+	"changed": [],
+	"restart_required": [],
+	"error": "this QPM has no device-access entry to reload",
+}
 
 
 class QTaskNotActive(DEFwExecutionError):
@@ -187,6 +194,9 @@ class UTIL_QPM:
 		self.push_info = self.controller.push_info
 		self._ensure_qrc_event_dispatcher("completion")
 		self.controller.start_completion_purge_worker()
+		if start:
+			global running_qpm
+			running_qpm = self
 
 	def setup_host_resources(self, max_ppn):
 		# Each assigned host has max_ppn slots, or the count a
@@ -1213,15 +1223,27 @@ class UTIL_QPM:
 		status["directory_registered"] = bool(qpm_directory_registered)
 		status["ready"] = bool(
 			status["ready"] and qpm_directory_registered)
-		return status
+		return self._with_device_entry(status)
 
 	def get_service_summary(self, token=None):
 		dvm_uri_path = os.environ.get("QFW_DVM_URI_PATH")
-		return self.controller.get_service_summary(
+		return self._with_device_entry(self.controller.get_service_summary(
 			initialized=qpm_initialized,
 			provider_ready=self.qrc is not None,
 			dvm_ready=(os.path.isfile(dvm_uri_path)
-				   if dvm_uri_path else None))
+				   if dvm_uri_path else None)))
+
+	def device_entry_report(self):
+		return None
+
+	def reload_device_entry(self, token=None):
+		return dict(NO_DEVICE_ENTRY_RELOAD)
+
+	def _with_device_entry(self, report):
+		device_entry = self.device_entry_report()
+		if device_entry is not None:
+			report["device_entry"] = device_entry
+		return report
 
 	def shutdown(self, token=None, mode="graceful", timeout_s=None,
 		     reason=None):

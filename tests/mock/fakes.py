@@ -308,3 +308,42 @@ def stub_qdmi_session(driver, device=None):
 	driver._backend = lambda credential=None: types.SimpleNamespace(
 		device=device)
 	return device
+
+
+class FakeAdmissionContext:
+	# Admits everything, so the dispatch limit is all that holds work back.
+	available = True
+
+	def __init__(self, threading_mode):
+		self.threading = threading_mode
+		self.profiles = []
+		self.policies = {}
+
+	def register_device_profile(self, profile):
+		self.profiles.append(dict(profile))
+		self.policies.pop(profile["device_id"], None)
+
+	def set_policy(self, device_id, policy_name, options=None):
+		self.policies[device_id] = policy_name
+
+	def set_estimator(self, device_id, estimator_name, options=None):
+		pass
+
+	def get_reservation_record(self, reservation_id):
+		return {
+			"reservation_id": reservation_id,
+			"state": "active",
+			"expires_at_ns": 0,
+		}
+
+	def authorize_usage_request(self, reservation_id, usage):
+		return {"status": "accepted", "reservation_id": reservation_id}
+
+	def consume_usage_request(self, reservation_id, usage):
+		return {"status": "accepted", "reservation_id": reservation_id}
+
+	def return_usage_request(self, reservation_id, usage):
+		pass
+
+	def record_actual_request(self, reservation_id, actual):
+		pass

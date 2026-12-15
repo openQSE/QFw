@@ -166,6 +166,10 @@ class BaseDriver:
 	def _credential_cache_key(self, credential=None):
 		return Sessions.key(credential)
 
+	def update_descriptor(self, descriptor):
+		self._profile = self.profile_for(descriptor)
+		self._descriptor = descriptor
+
 	def evict_reservation(self, reservation_id):
 		# Drop what this driver opened for a reservation that has ended. The
 		# QPM controller calls it through the shim QRC when the reservation

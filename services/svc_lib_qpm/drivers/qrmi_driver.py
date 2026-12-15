@@ -245,6 +245,7 @@ class _RateLimit:
 
 
 class QrmiDriver(BaseDriver):
+	profile_for = staticmethod(profile_for)
 	name = "qrmi"
 	CAPABILITIES = frozenset({
 		"get_device_info",

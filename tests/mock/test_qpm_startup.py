@@ -22,7 +22,7 @@ def test_qiskit_initializes_before_service_workers(
 
 	monkeypatch.setattr(service, "qiskit_circuit_formats", load_qiskit)
 	monkeypatch.setattr(service.qpm_startup, "initialize_qpm_service",
-		lambda *args: events.append("workers"))
+		lambda *args, **kwargs: events.append("workers"))
 	if module_name == "svc_lib_qpm":
 		from svc_lib_qpm import descriptor
 		monkeypatch.setattr(descriptor, "resolve_descriptor",

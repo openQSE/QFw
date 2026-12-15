@@ -3,11 +3,13 @@ import os
 from defw_exception import DEFwExecutionError
 from .svc_qrc import QRC
 from util.qpm.util_qpm import UTIL_QPM
+from util.qpm.startup import refresh_directory_registration
 from util.qpm.util_circuit import set_max_qubits_pp
 from util.circuit_payload import qiskit_circuit_formats, OPENQASM2, PULSER
 
 MAX_SHIM_QUBITS = 1024
 MAX_SHIM_SHOTS = 10000
+DEVICE_TIME_SPAN_NS = 60_000_000_000
 
 
 def _technology(descriptor):
@@ -36,53 +38,69 @@ def _capability(provider):
 	return QPMCapability.QPM_CAP_SUPERCONDUCTING
 
 
+def _descriptor():
+	from .device_entry import process_device_entry
+	return process_device_entry().descriptor
+
+
+def max_shots(descriptor):
+	# A device-access max-shots is what this service admits and what the
+	# Braket profile refuses above; the shim's own ceiling otherwise.
+	value = descriptor.get("max_shots")
+	return int(value) if value not in (None, "") else MAX_SHIM_SHOTS
+
+
+def max_concurrent_jobs(descriptor):
+	# A device-access max-concurrent-jobs is how many of this device's
+	# circuits may be at the provider at once, from submission to result,
+	# for a provider that answers a burst with HTTP 429. It is the device
+	# profile's max_provider_queue_depth, so the controller holds the
+	# rest in its queue and dispatches the next as one finishes. The
+	# controller also applies the operator's max_inflight, 1 unless an
+	# operator raises it, and the smaller of the two wins. Unset, the
+	# device adds no limit of its own (0).
+	value = descriptor.get("max_concurrent_jobs")
+	if value in (None, ""):
+		return 0
+	text = str(value).strip()
+	if isinstance(value, bool) or not text.isdigit() or int(text) < 1:
+		raise DEFwExecutionError(
+			f"max-concurrent-jobs for device {descriptor.get('id')!r} "
+			f"must be a whole number of jobs, at least 1, not {value!r}. "
+			"Leave it out for no device limit")
+	return int(text)
+
+
+def device_limits(descriptor):
+	return {
+		"max_qubits": MAX_SHIM_QUBITS,
+		"max_shots": max_shots(descriptor),
+		"time_span_ns": DEVICE_TIME_SPAN_NS,
+		"max_provider_queue_depth": max_concurrent_jobs(descriptor),
+	}
+
+
 class QPM(UTIL_QPM):
 	def __init__(self, start=True, admission_context_factory=None,
 		     scheduler_context_factory=None):
 		super().__init__(
-			QRC(start=start), max_ppn=1, start=start,
+			QRC(_descriptor(), start=start), max_ppn=1, start=start,
 			admission_context_factory=admission_context_factory,
 			scheduler_context_factory=scheduler_context_factory)
 		set_max_qubits_pp(MAX_SHIM_QUBITS)
-		self.configure_device_profile(
-			max_qubits=MAX_SHIM_QUBITS,
-			max_shots=self._max_shots(),
-			time_span_ns=60_000_000_000,
-			max_provider_queue_depth=self._max_concurrent_jobs())
+		self.configure_device_limits(_descriptor())
 
-	def _max_shots(self):
-		# A device-access max-shots is what this service admits and what the
-		# Braket profile refuses above; the shim's own ceiling otherwise.
-		from .descriptor import resolve_descriptor
-		value = resolve_descriptor().get("max_shots")
-		return int(value) if value not in (None, "") else MAX_SHIM_SHOTS
+	def configure_device_limits(self, descriptor):
+		return self.configure_device_profile(**device_limits(descriptor))
 
-	def _max_concurrent_jobs(self):
-		# A device-access max-concurrent-jobs is how many of this device's
-		# circuits may be at the provider at once, from submission to result,
-		# for a provider that answers a burst with HTTP 429. It is the device
-		# profile's max_provider_queue_depth, so the controller holds the
-		# rest in its queue and dispatches the next as one finishes. The
-		# controller also applies the operator's max_inflight, 1 unless an
-		# operator raises it, and the smaller of the two wins. Unset, the
-		# device adds no limit of its own (0).
-		from .descriptor import resolve_descriptor
-		descriptor = resolve_descriptor()
-		value = descriptor.get("max_concurrent_jobs")
-		if value in (None, ""):
-			return 0
-		text = str(value).strip()
-		if isinstance(value, bool) or not text.isdigit() or int(text) < 1:
-			raise DEFwExecutionError(
-				f"max-concurrent-jobs for device {descriptor.get('id')!r} "
-				f"must be a whole number of jobs, at least 1, not {value!r}. "
-				"Leave it out for no device limit")
-		return int(text)
+	def reload_device_entry(self, token=None):
+		from .reload import reload_device_entry
+		return reload_device_entry(
+			self, refresh_registration=refresh_directory_registration)
 
 	def query(self):
 		from . import SERVICE_NAME, SERVICE_DESC, svc_info
 		from api_qpm_common import QPMType
-		from .descriptor import resolve_descriptor
 		properties = dict(svc_info.get('properties', {}))
 		device_id = os.environ.get('QFW_QPU_DEVICE_ID')
 		if device_id:
@@ -90,7 +108,7 @@ class QPM(UTIL_QPM):
 		# Both drivers read circuits through Qiskit, so QPY as well as
 		# OpenQASM 2, unless the service's own configuration says otherwise.
 		# A Pasqal device runs Pulser sequences instead, and nothing else.
-		descriptor = resolve_descriptor()
+		descriptor = _descriptor()
 		provider = str(descriptor.get("provider") or "").lower()
 		formats = ({"circuit_formats": [PULSER]} if provider == "pasqal"
 			else qiskit_circuit_formats())
@@ -134,15 +152,18 @@ class QPM(UTIL_QPM):
 		return info
 
 	def _provider(self):
-		# Resolved once from the device-access config. Read with getattr
-		# because the mock tests build a QPM without running __init__.
-		provider = getattr(self, "_descriptor_provider", None)
-		if provider is None:
-			from .descriptor import resolve_descriptor
-			provider = str(
-				resolve_descriptor().get("provider") or "iqm").lower()
-			self._descriptor_provider = provider
-		return provider
+		return str(_descriptor().get("provider") or "iqm").lower()
+
+	def device_entry_report(self):
+		from .device_entry import process_device_entry
+		entry = process_device_entry()
+		report = entry.report()
+		report["device_profile_version"] = (
+			self.controller.get_device_profile()["version"])
+		report["device_profile_matches_entry"] = (
+			self.controller.device_profile_matches(
+				device_limits(entry.descriptor)))
+		return report
 
 	def capability_map(self, token=None):
 		return self.qrc.capability_map()

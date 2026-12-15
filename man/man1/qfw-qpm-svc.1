@@ -13,9 +13,17 @@ qfw-qpm-svc \- manage one QFw QPM service instance
 ]
 .PP
 .B qfw-qpm-svc
-.I status|stop
+.I status|stop|reload
 .B --run-dir
 .I path
+.PP
+.B qfw-qpm-svc stop --graceful
+.B --run-dir
+.I path
+[
+.B --drain-timeout
+.I seconds
+]
 .SH DESCRIPTION
 .B qfw-qpm-svc
 starts, supervises, inspects, or stops exactly one QPM and its optional PRTE
@@ -47,6 +55,17 @@ Probe recorded components and print generated state as JSON.
 .TP
 .B stop
 Stop the QPM and optional DVM in reverse order and update generated state.
+With
+.BR --graceful ,
+first ask each running QPM to finish its active tasks, then stop. A QPM that
+has tasks left when the drain timeout passes cancels them.
+.TP
+.B reload
+Ask each running QPM to read its device-access entry again and apply what it
+can, then print each QPM's answer as JSON: the keys that changed, the keys
+that need a restart, and the entry it now holds. See
+.BR qfw-device-access.yaml (5)
+for when each key applies.
 .SH OPTIONS
 .TP
 .BI --run-dir " path"
@@ -83,12 +102,24 @@ The default is 2 seconds.
 .TP
 .B --dry-run
 Resolve and record the plan without starting processes.
+.TP
+.BI --drain-timeout " seconds"
+With
+.BR "stop --graceful" ,
+how long a QPM may take to finish its active tasks. The default is 300.
+.TP
+.BI --timeout " seconds"
+With
+.BR reload ,
+how long to wait for each QPM's answer. The default is 60.
 .SH EXIT STATUS
-Zero indicates successful startup, ready status, or shutdown. Status returns
-nonzero when the QPM or its owned DVM is not ready. Configuration, readiness,
-and cleanup errors also return nonzero.
+Zero indicates successful startup, ready status, shutdown, or a reload that
+every QPM applied. Status returns nonzero when the QPM or its owned DVM is not
+ready. Reload returns nonzero when a QPM applied nothing or did not answer.
+Configuration, readiness, and cleanup errors also return nonzero.
 .SH SEE ALSO
 .BR qfw-dir-svc (1),
+.BR qfw-device-access.yaml (5),
 .BR qfw-setup (1),
 .BR qfw-status (1),
 .BR qfw-teardown (1),

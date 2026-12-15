@@ -17,6 +17,9 @@ class QPMControl(QPMRemoteBase):
 	def reconcile_runtime_state(self, token=None, reason=None):
 		pass
 
+	def reload_device_entry(self, token=None):
+		pass
+
 	def shutdown(self, token=None, mode="graceful", timeout_s=None,
 		     reason=None):
 		pass

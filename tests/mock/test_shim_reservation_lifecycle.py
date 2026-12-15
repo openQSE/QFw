@@ -131,12 +131,11 @@ class _Driver:
 
 
 def _shim_qrc(monkeypatch, drivers):
-	monkeypatch.setattr(svc_qrc, "resolve_descriptor", lambda: {
-		"id": "ornl-iqm-20q", "libraries": list(drivers)})
 	monkeypatch.setattr(svc_qrc, "_DRIVER_FACTORY", {
 		name: (lambda descriptor, driver=driver: driver)
 		for name, driver in drivers.items()})
-	return svc_qrc.QRC(start=False)
+	return svc_qrc.QRC(
+		{"id": "ornl-iqm-20q", "libraries": list(drivers)}, start=False)
 
 
 def test_the_shim_qrc_evicts_from_every_driver(monkeypatch):

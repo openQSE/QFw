@@ -206,6 +206,42 @@ or
 .BR FRESNEL ,
 is the
 .BR provider-device-id .
+.SH CHANGES TO A RUNNING QPM
+A shim QPM reads its entry when it starts. A change to the file reaches a
+running QPM at one of three points.
+.TP
+.B Next reservation
+The credential provider reads the entry and the credential database for each
+reservation, so
+.BR url ,
+.BR provider-device-id ,
+.BR credential-db ,
+.BR credential-provider
+and the keys in the credential database apply to the next reservation without
+a reload.
+.TP
+.B Reload
+.B qfw-qpm-svc reload
+applies every other key except those listed under restart. A provider session
+already open for a reservation keeps the settings it opened with until the
+reservation ends.
+.B num-qubits
+reaches the directory when the reload registers the QPM again. A reload sets
+.B max-shots
+and
+.B max-concurrent-jobs
+back to the file's values, replacing any change made through the admission
+API.
+.TP
+.B Restart
+.BR provider ,
+.BR libraries ,
+.BR preference ,
+.BR execution-owner ,
+.BR caps ,
+.B resource-type
+and the device id need a restart. A reload that finds one of them changed
+applies nothing and names them.
 .SH CREDENTIAL PROVIDERS
 The optional
 .B credential-providers

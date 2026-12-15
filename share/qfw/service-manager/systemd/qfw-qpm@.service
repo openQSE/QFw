@@ -9,8 +9,11 @@ Environment=QFW_QPM_SERVICE_ID=%i
 EnvironmentFile=/etc/openqse/qfw/services/qpm/%i.env
 RuntimeDirectory=qfw/qpm-%i
 ExecStart=/bin/bash -lc 'source /etc/openqse/qfw/env.sh && exec qfw-qpm-svc run --scope site --run-dir "/run/qfw/qpm-%i" --service-id "${QFW_QPM_SERVICE_ID}" --site-config "${QFW_SITE_CONFIG}"'
+ExecReload=/bin/bash -lc 'source /etc/openqse/qfw/env.sh && exec qfw-qpm-svc reload --run-dir "/run/qfw/qpm-%i"'
+ExecStop=/bin/bash -lc 'source /etc/openqse/qfw/env.sh && exec qfw-qpm-svc stop --graceful --run-dir "/run/qfw/qpm-%i"'
 Restart=on-failure
 TimeoutStartSec=360
+TimeoutStopSec=360
 
 [Install]
 WantedBy=multi-user.target
