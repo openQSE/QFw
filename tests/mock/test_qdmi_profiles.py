@@ -1,5 +1,5 @@
-# QFw delegates session opening to the packaged MQT Core-backed adapters.
-# The remaining profiles carry QFw settings, policy and legacy output handling.
+# QFw delegates session setup to the Qiskit adapters of the IQM, Amazon
+# Braket, and IBM QDMI devices. Profiles handle policy and output conversion.
 
 import pathlib
 import sys
@@ -52,8 +52,7 @@ def test_unsupported_arity_does_not_abort_introspection():
 	assert qdmi_normalize._operations(device) == {"measure": []}
 
 
-@pytest.mark.parametrize("variable", [
-	"IQM_TOKENS_FILE", "IQM_QC_ID", "IQM_QUANTUM_COMPUTER", "IQM_QC_ALIAS"])
+@pytest.mark.parametrize("variable", ["IQM_TOKENS_FILE", "IQM_QUANTUM_COMPUTER"])
 def test_iqm_rejects_ambient_session_settings(monkeypatch, variable):
 	monkeypatch.setenv(variable, "process-default")
 	opened = []
@@ -61,7 +60,7 @@ def test_iqm_rejects_ambient_session_settings(monkeypatch, variable):
 	with pytest.raises(DEFwExecutionError, match=variable):
 		profile_for({"provider": "iqm"}).open_backend({
 			"base_url": "https://qc.example.org", "token": "user-token",
-			"qc_alias": "reserved-device"})
+			"backend": "reserved-device"})
 	assert opened == []
 
 
@@ -71,7 +70,7 @@ def test_an_unknown_provider_fails_when_the_driver_is_built():
 		QdmiDriver({"provider": "ionq"})
 
 
-# --- the IQM profile: the session opens as it did before ---------------------
+# --- sessions with the IQM QDMI device ---------------------------------------
 
 def _module(name, **attrs):
 	module = types.ModuleType(name)
@@ -106,7 +105,7 @@ def test_the_iqm_session_uses_the_packaged_backend(monkeypatch):
 	assert driver._device() == "device-handle"
 	assert opened == [{
 		"base_url": "https://qc.example.org",
-		"token": "secret", "qc_alias": "default"}]
+		"token": "secret", "backend": "default"}]
 	assert driver._device() == "device-handle"
 	assert len(opened) == 1
 
@@ -172,7 +171,7 @@ def test_the_session_opens_with_the_reservation_credential(monkeypatch):
 	assert opened == [{
 		"base_url": "https://qc.example.org",
 		"token": "user-secret",
-		"qc_alias": "default",
+		"backend": "default",
 	}]
 
 
@@ -564,11 +563,11 @@ def test_run_circuit_keys_the_counts_through_the_profile(monkeypatch):
 def test_run_circuit_passes_the_profile_job_kwargs(monkeypatch):
 	records, submitted = [], []
 	driver = _running_driver(monkeypatch, {"1": 10}, records, submitted)
-	driver._profile.job_kwargs = lambda info: {"custom1": "s3://bucket/run"}
+	driver._profile.job_kwargs = lambda info: {"reservation_id": "reservation-1"}
 
 	driver.run_circuit(_circuit())
 
-	assert submitted[0][3] == {"custom1": "s3://bucket/run"}
+	assert submitted[0][3] == {"reservation_id": "reservation-1"}
 
 
 def test_a_profile_shot_cap_stops_the_run_before_submission(monkeypatch):

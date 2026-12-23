@@ -1,8 +1,7 @@
-# QFw's MQV profile with released MQT Core. MQT Core's own simulator device
-# stands in for MQV's: both are QDMI devices with no Qiskit backend of their
-# own, so the profile opens either the same way, compiles to its target and
-# submits OpenQASM to it. Where MQV's package is installed, its catalogue
-# entries are checked too; reaching MQSS needs MQV's endpoint and a token.
+# MQT Core's simulator stands in for the MQV QDMI device. Both use the
+# generic QDMIBackend, so the profile opens a session, compiles to the
+# target and submits OpenQASM the same way. Check the catalogue entries
+# when the MQV QDMI device package is installed.
 
 import importlib.metadata
 import pathlib
@@ -88,7 +87,7 @@ def test_unbound_parameters_fail_before_submission(profile, backend):
 
 
 def test_an_unregistered_device_names_the_package(profile):
-	with pytest.raises(DEFwExecutionError, match="MQV's QDMI device package"):
+	with pytest.raises(DEFwExecutionError, match="MQV QDMI device package"):
 		profile.open_backend({"qdmi_device_id": "mqv.not-installed"})
 
 

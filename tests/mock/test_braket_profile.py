@@ -1,13 +1,12 @@
-# Guards the QDMI driver's Braket profile (drivers/qdmi_profiles.py) and the
-# pure parts of util/braket_transcode.py.
+# Tests the profile for the Amazon Braket QDMI device and the pure parts
+# of util/braket_transcode.py.
 #
-# MQSC's Amazon Braket QDMI device library maps a QDMI session to one device
-# ARN and a QDMI job to one Braket quantum task. Its session parameters are
-# aliases of QDMI's: the ARN rides in BASEURL, the Region in CUSTOM2, a
-# reservation ARN in CUSTOM3; a job's S3 results URI is job CUSTOM1. It
-# authenticates through the AWS SDK's default credential chain, so the
-# profile never asks QFw for a token, and it keys counts by measured qubit,
-# so the profile maps them back onto the circuit's classical bits.
+# The Amazon Braket QDMI device maps a session to one device ARN and a job
+# to one quantum task. The session carries the device ARN, Region and
+# reservation ARN. The job carries the S3 URI.
+# The library authenticates through the AWS SDK's default credential chain,
+# so the profile never asks QFw for a token. The library keys counts by
+# measured qubit, which the profile maps back to classical bits.
 #
 # The device library, mqt.core and the Qiskit transcode are stood in for, so
 # no qiskit, amazon-braket-qdmi or mqt-core install is needed. The real
@@ -64,8 +63,8 @@ def test_aws_selects_the_braket_profile():
 
 
 def test_access_comes_from_the_descriptor_alone(monkeypatch):
-	# Even with the IQM env vars set, nothing but the descriptor is read, and
-	# the credential DB is never consulted: the AWS identity is the process's.
+	# The Amazon Braket QDMI device uses the process's AWS identity, so
+	# QFw only needs the descriptor and never consults the credential DB.
 	monkeypatch.setenv("QFW_QC_URL", "https://qc.example.org/")
 	monkeypatch.setenv("QFW_API_KEY", "secret")
 	import util.device_access as device_access
@@ -76,7 +75,7 @@ def test_access_comes_from_the_descriptor_alone(monkeypatch):
 	access = profile_for(_descriptor()).access()
 
 	assert access == {
-		"base_url": SV1_ARN,
+		"backend": SV1_ARN,
 		"qdmi_device_id": "amazon.braket.default",
 		"region": None,
 		"reservation_arn": None,
@@ -119,17 +118,10 @@ def test_a_missing_braket_library_names_its_package(monkeypatch):
 
 # --- jobs ---------------------------------------------------------------------
 
-def test_job_parameters_follow_the_library_aliases():
-	assert profile_for(_descriptor()).job_kwargs({}) == {}
+def test_jobs_inherit_the_reservation_without_an_s3_override():
 	profile = profile_for(_descriptor(
-		s3_results_uri="s3://results/qfw/sv1",
 		reservation_arn="arn:aws:braket:us-east-1:123:reservation/r1"))
-
-	# OUTPUTS3URI is job CUSTOM1, RESERVATION_ARN is job CUSTOM3.
-	assert profile.job_kwargs({}) == {
-		"custom1": "s3://results/qfw/sv1",
-		"custom3": "arn:aws:braket:us-east-1:123:reservation/r1",
-	}
+	assert profile.job_kwargs({}) == {}
 
 
 def test_a_shot_cap_is_enforced_before_submission():
@@ -180,7 +172,7 @@ def test_encode_hands_the_transcoder_the_packaged_backend(monkeypatch):
 	}
 
 
-# --- run_circuit through the Braket profile -----------------------------------
+# --- run_circuit with the Amazon Braket QDMI device ---------------------------
 
 class _Job:
 	id = "arn:aws:braket:us-east-1:123:quantum-task/t1"
@@ -221,6 +213,8 @@ def test_run_circuit_submits_qasm3_and_remaps_the_counts(monkeypatch):
 	monkeypatch.setitem(sys.modules, "mqt.core.qdmi", _module(
 		"mqt.core.qdmi",
 		ProgramFormat=types.SimpleNamespace(QASM3="fmt-qasm3")))
+	monkeypatch.setitem(sys.modules, "amazon.braket.qdmi", _module(
+		"amazon.braket.qdmi", job_parameters=lambda *, output_s3_uri: {"s3": output_s3_uri}))
 	submitted = []
 
 	def submit_job(program, fmt, shots, **kwargs):
@@ -239,7 +233,7 @@ def test_run_circuit_submits_qasm3_and_remaps_the_counts(monkeypatch):
 	assert record == {"schema": "qhw-result-v1"}
 	assert submitted == [(
 		"OPENQASM 3.0;\nx q[0];", "fmt-qasm3", 10,
-		{"custom1": "s3://results/qfw/sv1"})]
+		{"custom_parameters": {"s3": "s3://results/qfw/sv1"}})]
 	assert records == [({"100": 10}, 10, "aws", "aws-sv1", {
 		"job_id": "arn:aws:braket:us-east-1:123:quantum-task/t1",
 		"status": "completed", "queue_position": None})]
