@@ -185,8 +185,8 @@ of these is a secret.
 QRMI and QDMI are not monolithic; each is **itself a multi-provider layer**.
 Multiple QPU resources plug in below QRMI (IBM Quantum, Pasqal, …) — exactly as
 providers plug into **libfabric** — and QDMI has per-device drivers below it
-(e.g. QDMI-on-IQM). A capability therefore belongs to the **resource-plus-library
-leaf**, not to "QRMI" or "QDMI" as a whole: QRMI's coverage for an IBM Heron
+(e.g. the IQM QDMI device). A capability therefore belongs to the
+**resource-plus-library leaf**, not to "QRMI" or "QDMI" as a whole: QRMI's coverage for an IBM Heron
 differs from a Pasqal or IQM device, each reached through its own QRMI provider
 (for IQM, `qrmi.qiskit_iqm`).
 
@@ -282,10 +282,10 @@ by the library itself.** Two shapes cover what we have:
   device queries. `drivers/qdmi_normalize.py` turns these queries into qhw
   records.
 
-For Amazon Braket, `services/util/braket_transcode.py` converts QPY or
-OpenQASM 2 into self-contained OpenQASM 3. It uses `AmazonBraketBackend`'s
-gate aliases and native serializer where possible. The non-verbatim compiler
-also accepts the broader `supportedOperations` vocabulary. QFw exports those
+For the Amazon Braket QDMI device, `services/util/braket_transcode.py`
+converts QPY or OpenQASM 2 to OpenQASM 3. It uses `AmazonBraketBackend`'s
+gate aliases and native serializer where possible.
+The non-verbatim compiler also accepts the broader `supportedOperations` vocabulary. QFw exports those
 gates directly because the adapter's serializer uses only native operations.
 Unsupported gates are decomposed without a coupling map because Amazon Braket
 compiles and routes the program. Anything still unexpressible fails before a
@@ -312,18 +312,18 @@ one — it works for any `BackendV2`, whereas `qhw-iqm` is provider-specific —
 which would trade the provider adapter's richer output (calibration/quality) for
 one code path. That trade-off is an open decision (Section 12), not settled here.
 
-The provider's Qiskit adapter opens each QDMI session through MQT Core and
-owns library registration, catalogue defaults and vendor session parameters.
-The device must be representable by the provider's Qiskit adapter.
+The Qiskit adapters of the IQM, Amazon Braket, and IBM QDMI devices open
+sessions through MQT Core. QFw opens the Pasqal QDMI device directly for
+Pulser and wraps the MQV QDMI device in MQT Core's generic `QDMIBackend`.
 QFw resolves device access, enforces shot caps and deadlines, interrupts the
 wait on cancellation, and translates QDMI introspection into qhw records.
 Native `submit_job` preserves configured S3 destinations. The tested package
 set is in `setup/qdmi-requirements.txt`. Both cluster install paths use it.
 
-IQM sessions use QFw's reservation-bound access. Unset `IQM_TOKENS_FILE`,
-`IQM_QC_ID`, `IQM_QUANTUM_COMPUTER` and `IQM_QC_ALIAS` in the service process
-so ambient settings cannot select another credential or device.
-IQM retains its named-qubit conversion.
+QFw opens the IQM QDMI device with the reservation's credentials and retains
+the named-qubit conversion. Unset `IQM_TOKENS_FILE` and `IQM_QUANTUM_COMPUTER`
+in the service process so ambient settings cannot select another credential
+or device.
 
 ## 9. The gap map
 
@@ -385,9 +385,9 @@ implementation to evaluate the shim against.
     are imported lazily, so the service constructs and routes before any real
     library call is made.
   - `drivers/qdmi_profiles.py` — QFw resource settings, execution policy,
-    and program/result adaptation for IQM, Amazon Braket, and IBM. The
-    packaged provider adapters open sessions through MQT Core. `QdmiDriver`
-    waits for jobs and converts results to qhw records.
+    and program/result adaptation for the IQM, Amazon Braket, IBM, Pasqal,
+    and MQV QDMI devices. `QdmiDriver` waits for jobs and converts results
+    to qhw records.
 - **`dev-config/config.yaml`** (resolved via `services/util/device_access.py`)
   gains `libraries:`, `preference:`, and per-resource `caps:` — the persistent
   source for `resolve_descriptor()`, replacing the built-in default.
@@ -474,7 +474,7 @@ per-gate fidelity read live off the QDMI `Device`, carried under the
 Both also carry `calibration.calibration_set_id`, so a snapshot from either
 library says which calibration it was taken under. QRMI reads it from the
 `target()` payload; QDMI reads it from the device's `CUSTOM1` property, which
-is where QDMI-on-IQM publishes it. That slot is the wrinkle worth knowing:
+is where the IQM QDMI device publishes it. That slot is the wrinkle worth knowing:
 QDMI's custom device properties are numbered, not named, so the neutral model
 carries provider calibration identity only for a consumer that already knows
 the provider's slot convention. `drivers/qdmi_normalize.py` keeps that
@@ -510,7 +510,7 @@ reservation ends.
 Execution is **composable** for the QRMI-vs-QDMI comparison. QDMI runs the same
 circuit through the same `util/iqm_transcode.py`, but submits the
 single transcoded circuit through QDMI's `submit_job` with the `IQM_JSON`
-program format (QDMI-on-IQM wraps the circuit into a run request itself, where
+program format (the IQM QDMI device wraps the circuit into a run request, while
 QRMI submits the whole run request — a genuine interface difference), polls
 `Job.check()`, reads `Job.get_counts()`, and normalizes to the same
 `qhw-result-v1` via `qdmi_normalize.to_result_record`. In the descriptor
@@ -521,22 +521,20 @@ Still to come: the
 richer job lifecycle. The comparison of OpenQASM 3 and QIR as circuit forms is
 in the `openQSE/development-analysis` repository.
 
-**QDMI serves a second provider: Amazon Braket.** MQSC's Amazon Braket QDMI
-device library (`amazon-braket-qdmi`) maps a QDMI session to one Braket
-device ARN and a QDMI job to one Braket quantum task, and reads results from
-S3. QRMI has no Braket resource, so this is a QDMI-only resource
-(`libraries: [qdmi]`, `execution-owner: qdmi`), and the driver's Braket
-profile supplies the vendor-defined parts. The session opens on the device
-ARN, which the library takes in QDMI's `BASEURL` slot, with the Region in
-`CUSTOM2` and an optional Braket Direct reservation ARN in `CUSTOM3`. There
-is no token: the library authenticates through the AWS SDK's default
+**Amazon Braket QDMI device.** The `amazon-braket-qdmi` package maps each
+session to a device ARN and each job to a quantum task. It reads results
+from S3. QFw uses this device through QDMI only (`libraries: [qdmi]`,
+`execution-owner: qdmi`). The Qiskit adapter of the Amazon Braket QDMI device
+passes the ARN in `BACKEND`, the Region in `CUSTOM2`, and an optional
+Braket Direct reservation ARN in `CUSTOM3`. Jobs inherit the session's
+reservation. The library authenticates through the AWS SDK's default
 credential chain, so the identity is the service process's own, and QFw's
 `entitlement` credential provider decides who may use the device without
-holding a key. The program is Braket's OpenQASM 3 (Section 8), a job's S3
-results URI rides in job `CUSTOM1`, and the device's `CUSTOM1` holds Braket's
-broader `supportedOperations` set rather than a calibration set id, which
-Braket does not publish. The program measures in ascending qubit order into
-a register of the measured qubits, so every Braket backend returns the same
+holding a key. The Amazon Braket QDMI device accepts OpenQASM 3 (Section 8).
+Job `CUSTOM1` sets the S3 results URI. Device `CUSTOM1` reports the
+`supportedOperations` set. The device publishes no calibration set ID.
+The program measures in ascending qubit order into a register of the
+measured qubits, so every backend returns the same
 rows (Section 8), and the counts are rebuilt in classical-bit order. Because
 every task is billed, a device
 can carry `max-shots`, which the profile refuses above before a task exists,

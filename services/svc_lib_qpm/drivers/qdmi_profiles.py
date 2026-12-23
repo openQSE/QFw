@@ -17,10 +17,9 @@ IQM_IMPLEMENTATION = "qdmi"
 
 def iqm_architecture(topology, calibration_set_id):
 	# The IQM dynamic quantum architecture rebuilt from QDMI topology, for
-	# util.iqm_transcode to transpile against. QDMI-on-IQM builds its
-	# operations from IQM's own architecture, so each operation's name and
-	# loci are IQM's gate name and loci. Each gate gets a single
-	# implementation holding all its loci, and the server runs its default.
+	# util.iqm_transcode to transpile against. The IQM QDMI device takes
+	# operation names and loci from the native gate definitions. Each gate
+	# gets one implementation for all its loci. The server runs its default.
 	#
 	# What cannot be rebuilt gets the bare qubit list instead, which
 	# build_iqm_circuit can only serialize from, so only an already-native
@@ -59,6 +58,22 @@ def iqm_architecture(topology, calibration_set_id):
 	}
 
 
+def _encode_qasm(circuit, backend, program_format):
+	from mqt.core.mlir import TargetEnvironment, serialize_program
+	from qiskit import transpile
+	circuit = backend._preprocess_circuit(circuit)
+	environment = TargetEnvironment.from_device(
+		backend.device, program_format=program_format)
+	# Keep physical qubits and measurements in place for native circuits.
+	# Serialization rejects unsupported operations and placements.
+	try:
+		program = serialize_program(circuit, target=environment)
+	except ValueError:
+		circuit = transpile(circuit, backend=backend, optimization_level=1)
+		program = serialize_program(circuit, target=environment)
+	return program.payload, program.program_format.name, program
+
+
 class QdmiProfile(ProviderProfile):
 	# The package that supplies the device library, named in import errors.
 	requires = "a QDMI device library"
@@ -74,7 +89,7 @@ class QdmiProfile(ProviderProfile):
 
 	def describe(self, access):
 		# What to log once the session is open.
-		return access.get("qc_alias") or access.get("base_url")
+		return access.get("backend") or access.get("base_url")
 
 	def backend_info(self, device):
 		return None
@@ -95,7 +110,7 @@ class QdmiProfile(ProviderProfile):
 		raise NotImplementedError
 
 	def job_kwargs(self, info):
-		# Extra keyword arguments for Device.submit_job (the job CUSTOM slots).
+		# Extra keyword arguments for Device.submit_job.
 		return {}
 
 	def check_shots(self, shots):
@@ -124,7 +139,7 @@ class QdmiProfile(ProviderProfile):
 class IqmQdmiProfile(QdmiProfile):
 	provider = "iqm"
 	requires = "iqm-qdmi"
-	# QDMI-on-IQM publishes the active calibration set's UUID in CUSTOM1,
+	# The IQM QDMI device publishes the active calibration set's UUID in CUSTOM1,
 	# verified equal to QRMI's dynamic_quantum_architecture.calibration_set_id
 	# on the same q20.
 	calibration_set_slot = "CUSTOM1"
@@ -145,10 +160,8 @@ class IqmQdmiProfile(QdmiProfile):
 			"access")
 		base_url = login["base_url"]
 		token = login["token"]
-		# The IQM QDMI library refuses to initialize a device session without a
-		# base URL + token, and every device-property query then fails with a
-		# bad-session-state error. Catch the missing credentials here so the
-		# failure names what to set instead of surfacing deep inside QDMI.
+		# The IQM QDMI device requires a base URL and token. Report missing
+		# credentials before a query fails with a bad-session-state error.
 		missing = []
 		if not base_url:
 			missing.append("base URL (QFW_QC_URL or device-access url)")
@@ -164,7 +177,7 @@ class IqmQdmiProfile(QdmiProfile):
 		return {
 			"base_url": base_url,
 			"token": token,
-			"qc_alias": login["provider_device_id"] or login["device_id"],
+			"backend": login["provider_device_id"] or login["device_id"],
 		}
 
 	def technology(self):
@@ -173,23 +186,19 @@ class IqmQdmiProfile(QdmiProfile):
 		return "superconducting"
 
 	def open_backend(self, access):
-		# The released adapter also reads process-wide IQM session defaults.
-		for variable in (
-				"IQM_TOKENS_FILE", "IQM_QC_ID", "IQM_QUANTUM_COMPUTER", "IQM_QC_ALIAS"):
+		# The IQM QDMI device also reads process-wide session defaults.
+		for variable in ("IQM_TOKENS_FILE", "IQM_QUANTUM_COMPUTER"):
 			if os.environ.get(variable):
 				raise DEFwExecutionError(
-					f"Unset {variable}; QFw binds IQM access per reservation")
+					f"Unset {variable}. QFw binds access to the IQM QDMI device "
+					"per reservation.")
 		from iqm.qdmi.qiskit import IQMBackend
-		return IQMBackend(
-			base_url=access["base_url"], token=access["token"],
-			qc_alias=access.get("qc_alias"))
+		return IQMBackend(**access)
 
 	def encode(self, driver, source, info, backend):
-		# Transcode to an IQM circuit with the shared util and serialize it as
-		# the single-circuit IQM_JSON program QDMI-on-IQM takes. Note the
-		# QRMI/QDMI difference: QDMI's IQM_JSON program is a SINGLE circuit,
-		# and QDMI-on-IQM wraps it into the run request (circuits, shots,
-		# calibration set) itself, whereas QRMI submits the whole run request.
+		# The IQM QDMI device takes a single IQM_JSON circuit and builds
+		# the run request with the shot count and calibration set. The QRMI
+		# driver submits the whole run request.
 		# The transcode needs the device's architecture to transpile a circuit
 		# that is not already native, h and cx for instance. QDMI has no raw
 		# dynamic-architecture dict like QRMI's target(), so it is rebuilt
@@ -208,8 +217,8 @@ class IqmQdmiProfile(QdmiProfile):
 class BraketQdmiProfile(QdmiProfile):
 	provider = "aws"
 	requires = "amazon-braket-qdmi"
-	# Braket publishes no calibration set id. Its device CUSTOM1 holds the
-	# supportedOperations list (see util.braket_transcode).
+	# The Amazon Braket QDMI device publishes no calibration set id.
+	# CUSTOM1 holds the supportedOperations list (see util.braket_transcode).
 	calibration_set_slot = None
 	# The library's generic catalogue entry; it takes the ARN and Region from
 	# the session. A concrete catalogue id (amazon.braket.sv1, ...) can be
@@ -229,10 +238,10 @@ class BraketQdmiProfile(QdmiProfile):
 			or self._descriptor.get("provider-device-id"))
 		if not arn or not str(arn).startswith(self.ARN_PREFIX):
 			raise DEFwExecutionError(
-				"a Braket device needs its device ARN as provider-device-id "
+				"The Amazon Braket QDMI device needs its device ARN as provider-device-id "
 				f"in device-access config, got {arn!r}")
 		return {
-			"base_url": str(arn),
+			"backend": str(arn),
 			"qdmi_device_id": (
 				self._descriptor.get("qdmi_device_id")
 				or self.DEFAULT_QDMI_DEVICE_ID),
@@ -243,15 +252,12 @@ class BraketQdmiProfile(QdmiProfile):
 	def open_backend(self, access):
 		from amazon.braket.qdmi.qiskit import AmazonBraketBackend
 		return AmazonBraketBackend(
-			device_id=access["qdmi_device_id"], device_arn=access["base_url"],
+			device_id=access["qdmi_device_id"], device_arn=access["backend"],
 			region=access.get("region"),
 			reservation_arn=access.get("reservation_arn"))
 
-	def describe(self, access):
-		return access.get("base_url")
-
 	def encode(self, driver, source, info, backend):
-		# Braket's OpenQASM 3, in the gate names this device accepts. The
+		# Use the gate names the Amazon Braket QDMI device accepts. The
 		# measurement map comes back so result_counts can key the histogram
 		# onto the circuit's classical bits.
 		from util.braket_transcode import to_braket_qasm3
@@ -262,18 +268,13 @@ class BraketQdmiProfile(QdmiProfile):
 		return program, "QASM3", measurement
 
 	def job_kwargs(self, info):
-		# OUTPUTS3URI is job CUSTOM1 and RESERVATION_ARN is job CUSTOM3.
-		# Without a URI the library uses the account's standard regional
-		# bucket, which needs STS and bucket-management permissions on first
-		# use; a site that provisions its bucket names it here.
-		kwargs = {}
+		# Jobs inherit the session's reservation ARN. The S3 destination
+		# is a per-job setting, omitted for the default regional bucket.
 		uri = self._descriptor.get("s3_results_uri")
-		if uri:
-			kwargs["custom1"] = str(uri)
-		reservation = self._descriptor.get("reservation_arn")
-		if reservation:
-			kwargs["custom3"] = str(reservation)
-		return kwargs
+		if not uri:
+			return {}
+		from amazon.braket.qdmi import job_parameters
+		return {"custom_parameters": job_parameters(output_s3_uri=str(uri))}
 
 	def result_counts(self, counts, measurement):
 		from util.braket_transcode import remap_counts
@@ -296,8 +297,8 @@ class IbmQdmiProfile(QdmiProfile):
 			or self._descriptor.get("resource-type"))
 		if resource_type and resource_type != "IBMQiskitRuntimeService":
 			raise DEFwExecutionError(
-				f"IBM QDMI cannot serve resource-type {resource_type!r}. "
-				"Set libraries: [qrmi] in device-access config for this IBM resource")
+				f"The IBM QDMI device cannot serve resource-type {resource_type!r}. "
+				"Set libraries: [qrmi] in device-access config for this resource")
 		env_crn = os.environ.get("QFW_IBM_SERVICE_CRN")
 		descriptor_crn = self._descriptor.get("service_crn")
 
@@ -308,7 +309,7 @@ class IbmQdmiProfile(QdmiProfile):
 
 		login = resolve_login(
 			self._descriptor, credential, self.provider, incomplete,
-			"QDMI driver could not resolve IBM device access: configure "
+			"Could not resolve access to the IBM QDMI device. Configure "
 			"device access or QFW_QC_URL/QFW_API_KEY",
 			extras=("service_crn",))
 		base_url = login["base_url"]
@@ -323,8 +324,8 @@ class IbmQdmiProfile(QdmiProfile):
 			("service-crn", instance_crn)) if not value]
 		if missing:
 			raise DEFwExecutionError(
-				"IBM QDMI requires " + ", ".join(missing))
-		# Existing QRMI configurations include /v1; IBM QDMI adds it itself.
+				"The IBM QDMI device requires " + ", ".join(missing))
+		# Strip the QRMI URL suffix because the IBM QDMI device adds /v1.
 		base_url = base_url.rstrip("/")
 		if base_url.endswith("/v1"):
 			base_url = base_url[:-3]
@@ -354,32 +355,20 @@ class IbmQdmiProfile(QdmiProfile):
 		return access.get("backend_name")
 
 	def encode(self, driver, source, info, backend):
-		from mqt.core.mlir import TargetEnvironment, serialize_program
-		from mqt.core.plugins.qiskit.exceptions import UnsupportedOperationError
 		from mqt.core.qdmi import ProgramFormat
-		from qiskit import transpile
 		from util.iqm_transcode import load_qiskit_circuit
 		circuit = load_qiskit_circuit(source)
 		if circuit.parameters:
-			raise DEFwExecutionError("IBM circuits must have bound parameters")
+			raise DEFwExecutionError("The IBM QDMI device requires bound parameters")
 		if [bit for register in circuit.cregs for bit in register] != circuit.clbits:
 			raise DEFwExecutionError(
-				"IBM circuits require classical registers that partition "
+				"The IBM QDMI device requires classical registers that partition "
 				"the classical bits in order")
-		circuit = backend._preprocess_circuit(circuit)
-		try:
-			backend.validate_circuit(circuit, native=True)
-		except UnsupportedOperationError:
-			circuit = transpile(circuit, backend=backend, optimization_level=1)
-			backend.validate_circuit(circuit, native=True)
-		environment = TargetEnvironment.from_device(
-			backend.device, program_format=ProgramFormat.QASM3)
-		program = serialize_program(circuit, target=environment)
-		return program.payload, program.program_format.name, program
+		return _encode_qasm(circuit, backend, ProgramFormat.QASM3)
 
 	def check_shots(self, shots):
 		if shots <= 0:
-			raise DEFwExecutionError("IBM shots must be positive")
+			raise DEFwExecutionError("The IBM QDMI device requires a positive shot count")
 		return super().check_shots(shots)
 
 	def technology(self):
@@ -395,22 +384,23 @@ class PasqalQdmiProfile(QdmiProfile):
 		resource_type = self._descriptor.get("resource_type") or self._descriptor.get("resource-type")
 		if resource_type and resource_type != "PasqalCloud":
 			raise DEFwExecutionError(
-				f"Pasqal QDMI cannot serve resource-type {resource_type!r}; use PasqalCloud")
+				f"The Pasqal QDMI device cannot serve resource-type {resource_type!r}. "
+				"Please use PasqalCloud.")
 		login = resolve_login(
 			self._descriptor, credential, self.provider,
 			lambda login: False, "", extras=("project_id",))
 		backend = login["provider_device_id"]
 		if not backend:
 			raise DEFwExecutionError(
-				"a Pasqal device needs its backend type (e.g. EMU_FREE) "
+				"The Pasqal QDMI device needs its backend type (e.g. EMU_FREE) "
 				"as provider-device-id in device-access config")
 		project = login["project_id"] or self._descriptor.get("project_id")
 		return {
 			"qdmi_device_id": self._descriptor.get("qdmi_device_id") or self.DEFAULT_QDMI_DEVICE_ID,
 			"base_url": login["base_url"] or self._descriptor.get("url"),
 			"token": login["token"],
-			"custom1": str(backend).upper(),
-			"custom3": str(project) if project else None,
+			"backend": str(backend).upper(),
+			"project_id": str(project) if project else None,
 		}
 
 	def open_backend(self, access):
@@ -419,18 +409,15 @@ class PasqalQdmiProfile(QdmiProfile):
 			for variable in ("PASQAL_EMAIL", "PASQAL_PASSWORD"):
 				if os.environ.get(variable):
 					raise DEFwExecutionError(
-						f"Unset {variable}; a Pasqal token session must not refresh as the service account")
+						f"Unset {variable}. The Pasqal QDMI device must not refresh "
+						"a reservation token as the service account.")
 			# Suppress native login-file fallback for reservation-bound tokens.
 			settings["auth_file"] = os.devnull
-		from pasqal.qdmi import PASQAL_QDMI_DEVICE_ID
-		from mqt.core.qdmi import builtin_driver
+		from pasqal.qdmi import PASQAL_QDMI_DEVICE_ID, open_device
 		from types import SimpleNamespace
 		device_id = settings.pop("qdmi_device_id", None) or PASQAL_QDMI_DEVICE_ID
-		# Pasqal has a native Pulser interface, with no Qiskit backend.
-		return SimpleNamespace(device=builtin_driver.open_device(device_id, **settings))
-
-	def describe(self, access):
-		return access["custom1"]
+		# The Pasqal QDMI device exposes a native Pulser interface.
+		return SimpleNamespace(device=open_device(device_id, **settings))
 
 	def backend_info(self, device):
 		import json
@@ -448,21 +435,21 @@ class PasqalQdmiProfile(QdmiProfile):
 		try:
 			sequence = Sequence.from_abstract_repr(source)
 		except Exception as exc:
-			raise DEFwExecutionError(f"invalid Pasqal Pulser JSON: {exc}") from exc
+			raise DEFwExecutionError(f"invalid Pulser JSON for the Pasqal QDMI device: {exc}") from exc
 		if sequence.is_parametrized() or sequence.is_register_mappable():
 			raise DEFwExecutionError(
-				"Pasqal sequences must have bound variables and a mapped register")
+				"The Pasqal QDMI device requires bound variables and a mapped register")
 		if not sequence.is_measured():
-			raise DEFwExecutionError("Pasqal sequences must include a measurement")
+			raise DEFwExecutionError("The Pasqal QDMI device requires a measurement")
 		return source, "CUSTOM1", None
 
 	def check_shots(self, shots):
 		if shots <= 0:
-			raise DEFwExecutionError("Pasqal shots must be positive")
+			raise DEFwExecutionError("The Pasqal QDMI device requires a positive shot count")
 		return super().check_shots(shots)
 
 	def result_counts(self, counts, measurement):
-		# Core puts atom zero on the right; Pulser reads insertion order left to right.
+		# MQT Core puts atom zero on the right. Pulser uses insertion order.
 		return {key[::-1]: value for key, value in counts.items()}
 
 	def technology(self):
@@ -470,28 +457,26 @@ class PasqalQdmiProfile(QdmiProfile):
 
 
 class MqvQdmiProfile(QdmiProfile):
-	"""MQV's QDMI device, the Munich Quantum Software Stack (MQSS) as one device.
+	"""Access the Munich Quantum Software Stack (MQSS) through the MQV QDMI device.
 
-	A circuit goes to MQV's MQSS deployment, which runs it on a machine
-	behind it (IQM at LRZ, planqc, Amazon Braket). MQV ships the device
-	library and no Qiskit backend, so the session is MQT Core's generic
-	QDMIBackend around it, as Pasqal's is a bare device.
+	MQSS routes each circuit to a backend such as IQM at LRZ, planqc or
+	Amazon Braket. The MQV QDMI device has no Qiskit adapter of its own,
+	so QFw wraps the open device in MQT Core's generic QDMIBackend.
 	"""
 	provider = "mqv"
-	requires = "MQV's QDMI device package (mqss-qdmi-mqv)"
+	requires = "MQV QDMI device package (mqss-qdmi-mqv)"
 	# OpenQASM 2 first, which the LRZ devices behind MQSS take, then 3.
 	PROGRAM_FORMATS = ("QASM2", "QASM3")
 
 	def access(self, credential=None):
 		# The reservation's token first, then QFW_API_KEY, then the user's
-		# credential DB entry, as for IQM. The endpoint comes from the same
-		# places or from the device's url; MQV's catalogue entry may also
-		# set it, so it is not required here. The catalogue entry itself
-		# must be named, since QFw knows no default for MQV.
+		# credential DB entry, as for the IQM QDMI device. The endpoint
+		# can also come from the device URL or its catalogue entry.
+		# The MQV QDMI device has no default catalogue entry in QFw.
 		login = resolve_login(
 			self._descriptor, credential, self.provider,
 			lambda login: not login["token"],
-			"QDMI driver could not resolve MQV device access: set "
+			"Could not resolve access to the MQV QDMI device. Set "
 			"QFW_API_KEY or configure device access")
 		device_id = self._descriptor.get("qdmi_device_id")
 		missing = []
@@ -501,7 +486,7 @@ class MqvQdmiProfile(QdmiProfile):
 			missing.append("a token (QFW_API_KEY or device-access api_key)")
 		if missing:
 			raise DEFwExecutionError(
-				"an MQV device session needs " + " and ".join(missing))
+				"A session with the MQV QDMI device needs " + " and ".join(missing))
 		base_url = login["base_url"] or self._descriptor.get("url")
 		return {
 			"qdmi_device_id": str(device_id),
@@ -515,12 +500,12 @@ class MqvQdmiProfile(QdmiProfile):
 		if device_id not in builtin_driver.registered_device_ids():
 			raise DEFwExecutionError(
 				f"no QDMI device {device_id!r} is registered; install "
-				f"{self.requires}, which registers MQV's catalogue entries")
+				f"{self.requires} to register its catalogue entries")
 		from mqt.core.plugins.qiskit import QDMIBackend
 		settings = {key: value for key, value in access.items()
 			if key != "qdmi_device_id" and value not in (None, "")}
 		device = builtin_driver.open_device(device_id, **settings)
-		return QDMIBackend(device=device, device_id=device_id)
+		return QDMIBackend(device=device)
 
 	def describe(self, access):
 		return access.get("qdmi_device_id")
@@ -533,31 +518,19 @@ class MqvQdmiProfile(QdmiProfile):
 		name = next((fmt for fmt in self.PROGRAM_FORMATS if fmt in supported), None)
 		if name is None:
 			raise DEFwExecutionError(
-				f"MQV device {device.name()!r} takes none of "
+				f"MQV QDMI device {device.name()!r} takes none of "
 				f"{', '.join(self.PROGRAM_FORMATS)}; it reports "
 				f"{sorted(supported) or 'no program formats'}")
-		from mqt.core.mlir import TargetEnvironment, serialize_program
-		from mqt.core.plugins.qiskit.exceptions import UnsupportedOperationError
 		from mqt.core.qdmi import ProgramFormat
-		from qiskit import transpile
 		from util.iqm_transcode import load_qiskit_circuit
 		circuit = load_qiskit_circuit(source)
 		if circuit.parameters:
-			raise DEFwExecutionError("MQV circuits must have bound parameters")
-		circuit = backend._preprocess_circuit(circuit)
-		try:
-			backend.validate_circuit(circuit, native=True)
-		except UnsupportedOperationError:
-			circuit = transpile(circuit, backend=backend, optimization_level=1)
-			backend.validate_circuit(circuit, native=True)
-		environment = TargetEnvironment.from_device(
-			device, program_format=getattr(ProgramFormat, name))
-		program = serialize_program(circuit, target=environment)
-		return program.payload, program.program_format.name, program
+			raise DEFwExecutionError("The MQV QDMI device requires bound parameters")
+		return _encode_qasm(circuit, backend, getattr(ProgramFormat, name))
 
 	def check_shots(self, shots):
 		if shots <= 0:
-			raise DEFwExecutionError("MQV shots must be positive")
+			raise DEFwExecutionError("The MQV QDMI device requires a positive shot count")
 		return super().check_shots(shots)
 
 
