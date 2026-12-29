@@ -1,59 +1,79 @@
-# Real released adapters and registry, without device initialization or jobs.
+# Exercise the Qiskit adapters of the IQM, Amazon Braket, and IBM QDMI devices
+# through QFw with a local simulator.
+import pathlib
+import sys
+import types
+
 import pytest
 
-from amazon.braket.qdmi import qiskit as braket
-from ibm.qdmi import qiskit as ibm
-from iqm.qdmi import qiskit as iqm
-from mqt.core.plugins.qiskit.backend import QDMIBackend
+from amazon.braket.qdmi.constants import JobParameter, SessionParameter
+from ibm.qdmi.constants import SessionParameter as IbmSessionParameter
+from mqt.core.qdmi import builtin_driver
 
 
-@pytest.mark.parametrize("provider", ["iqm", "braket", "ibm"])
-def test_repeated_backend_construction_keeps_separate_sessions(monkeypatch, provider):
+@pytest.fixture
+def profile_for(monkeypatch):
+	# Load the profiles without starting QPM services or importing DEFw.
+	services = pathlib.Path(__file__).resolve().parents[2] / "services"
+	for name, path in (
+			("svc_lib_qpm", services / "svc_lib_qpm"),
+			("svc_lib_qpm.drivers", services / "svc_lib_qpm/drivers")):
+		if name not in sys.modules:
+			package = types.ModuleType(name)
+			package.__path__ = [str(path)]
+			monkeypatch.setitem(sys.modules, name, package)
+	from svc_lib_qpm.drivers.qdmi_profiles import profile_for
+	return profile_for
+
+
+@pytest.mark.parametrize("provider", ["iqm", "aws", "ibm"])
+def test_repeated_backend_construction_keeps_separate_sessions(monkeypatch, provider, profile_for):
 	opened = []
 	devices = []
+	open_local = builtin_driver.open_device
 
 	def open_device(device_id, **kwargs):
-		device = object()
+		device = open_local("mqt.ddsim.default")
 		opened.append((device_id, kwargs))
 		devices.append(device)
 		return device
 
-	# Stub network/session opening and Target construction, not registration.
-	monkeypatch.setattr(QDMIBackend, "__init__",
-		lambda self, device, **kwargs: setattr(self, "_device", device))
+	monkeypatch.setattr(builtin_driver, "open_device", open_device)
 	if provider == "iqm":
 		monkeypatch.delenv("IQM_TOKENS_FILE", raising=False)
-		monkeypatch.delenv("IQM_QC_ID", raising=False)
-		monkeypatch.setattr(iqm, "open_device", open_device)
-		backends = [iqm.IQMBackend(base_url="https://qc.example.org", token=token, qc_alias="default")
+		monkeypatch.delenv("IQM_QUANTUM_COMPUTER", raising=False)
+		profile = profile_for({"provider": "iqm", "provider_device_id": "default"})
+		backends = [profile.open_backend(profile.access({"url": "https://qc.example.org", "token": token}))
 			for token in ["alice", "bob", "alice"]]
 		assert [kwargs["token"] for _, kwargs in opened] == ["alice", "bob", "alice"]
-	elif provider == "braket":
-		monkeypatch.setattr(braket, "open_device", open_device)
-		backends = [braket.AmazonBraketBackend(
-			device_id="amazon.braket.default",
-			device_arn="arn:aws:braket:::device/quantum-simulator/amazon/sv1",
-			region=None, reservation_arn=None) for _ in range(3)]
-		assert all(kwargs.get("custom2") is None and kwargs.get("custom3") is None
-			for _, kwargs in opened)
+		assert all(kwargs["backend"] == "default" for _, kwargs in opened)
+	elif provider == "aws":
+		arn = "arn:aws:braket:::device/quantum-simulator/amazon/sv1"
+		reservation = "arn:aws:braket:us-east-1:123:reservation/r1"
+		profile = profile_for({"provider": "aws", "provider_device_id": arn,
+			"reservation_arn": reservation, "s3_results_uri": "s3://results/qfw/sv1"})
+		backends = [profile.open_backend(profile.access()) for _ in range(3)]
+		assert all(kwargs["backend"] == arn and kwargs["custom_parameters"] == {
+			SessionParameter.RESERVATION_ARN: reservation} for _, kwargs in opened)
+		assert profile.job_kwargs({}) == {
+			"custom_parameters": {JobParameter.OUTPUT_S3_URI: "s3://results/qfw/sv1"}}
 	elif provider == "ibm":
 		monkeypatch.setenv("IBM_QUANTUM_API_KEY", "ambient-key")
 		monkeypatch.setenv("IBM_QUANTUM_INSTANCE_CRN", "ambient-instance")
 		monkeypatch.setenv("IBM_QUANTUM_BACKEND", "ambient-backend")
-		monkeypatch.setattr(ibm, "open_device", open_device)
-		backends = [ibm.IBMBackend(
-			api_key=token, instance_crn=instance, backend_name="ibm_test",
-			base_url="https://qc.example.org/api",
-			auth_url="https://iam.example.org/identity/token")
-			for token, instance in [("alice", "first"), ("bob", "second"), ("alice", "first")]]
-		assert [kwargs for _, kwargs in opened] == [{
-			"token": token, "custom1": "ibm_test", "custom2": instance,
-			"base_url": "https://qc.example.org/api",
-			"auth_url": "https://iam.example.org/identity/token"}
-			for token, instance in [("alice", "first"), ("bob", "second"), ("alice", "first")]]
-		assert all(device_id == "ibm.default" for device_id, _ in opened)
-	else:
-		raise ValueError(f"Unknown provider: {provider!r}")
+		monkeypatch.setenv("QFW_IBM_IAM_ENDPOINT", "https://iam.example.org")
+		profile = profile_for({"provider": "ibm", "provider_device_id": "ibm_test"})
+		logins = [("alice", "first"), ("bob", "second"), ("alice", "first")]
+		backends = [profile.open_backend(profile.access({
+			"api_key": token, "service_crn": instance, "url": "https://qc.example.org/api"}))
+			for token, instance in logins]
+		for (device_id, kwargs), (token, instance) in zip(opened, logins):
+			assert device_id == "ibm.default"
+			assert kwargs["token"] == token
+			assert kwargs["backend"] == "ibm_test"
+			assert kwargs["custom_parameters"] == {IbmSessionParameter.INSTANCE_CRN: instance}
+			assert kwargs["base_url"] == "https://qc.example.org/api"
+			assert kwargs["auth_url"] == "https://iam.example.org/identity/token"
 	assert [backend.device for backend in backends] == devices
 	assert len({id(device) for device in devices}) == 3
 	assert len({device_id for device_id, _ in opened}) == 1

@@ -1,4 +1,4 @@
-# Pasqal session policy and native submission, without provider packages.
+# Session policy and native submission for the Pasqal QDMI device.
 
 import json
 import os
@@ -44,14 +44,14 @@ def test_bound_token_and_project_override_service_defaults(monkeypatch):
 		"api_key": "user-token", "project_id": "user-project", "url": "https://reserved.example"})
 	assert access == {
 		"qdmi_device_id": "pasqal.default", "base_url": "https://reserved.example",
-		"token": "user-token", "custom1": "EMU_FREE", "custom3": "user-project"}
+		"token": "user-token", "backend": "EMU_FREE", "project_id": "user-project"}
 
 
 def test_service_defaults_and_descriptor_project(monkeypatch):
 	monkeypatch.setenv("QFW_API_KEY", "service-token")
 	access = profile_for(_descriptor(project_id="device-project")).access()
 	assert access["token"] == "service-token"
-	assert access["custom3"] == "device-project"
+	assert access["project_id"] == "device-project"
 	assert access["base_url"] == "https://apis.pasqal.cloud"
 
 
@@ -69,10 +69,8 @@ def test_session_uses_packaged_catalogue_and_reservation_cache(monkeypatch):
 
 	provider = types.ModuleType("pasqal.qdmi")
 	provider.PASQAL_QDMI_DEVICE_ID = "pasqal.default"
-	core = types.ModuleType("mqt.core.qdmi")
-	core.builtin_driver = types.SimpleNamespace(open_device=open_device)
+	provider.open_device = open_device
 	monkeypatch.setitem(sys.modules, provider.__name__, provider)
-	monkeypatch.setitem(sys.modules, core.__name__, core)
 	driver = QdmiDriver(_descriptor(qdmi_device_id="pasqal.emu-free"))
 	first = driver._device({"reservation_id": "first"})
 	assert driver._device({"reservation_id": "first"}) is first
@@ -80,8 +78,8 @@ def test_session_uses_packaged_catalogue_and_reservation_cache(monkeypatch):
 	assert driver.evict_reservation("first")
 	assert driver._device({"reservation_id": "first"}) is not first
 	assert opened == [("pasqal.emu-free", {
-		"base_url": "https://apis.pasqal.cloud", "custom1": "EMU_FREE",
-		"token": None, "custom3": None})] * 3
+		"base_url": "https://apis.pasqal.cloud", "backend": "EMU_FREE",
+		"token": None, "project_id": None})] * 3
 
 
 def test_missing_library_names_the_required_package(monkeypatch):
@@ -141,15 +139,13 @@ def test_token_session_disables_service_login_fallback(monkeypatch):
 	opened = []
 	provider = types.ModuleType("pasqal.qdmi")
 	provider.PASQAL_QDMI_DEVICE_ID = "pasqal.default"
-	core = types.ModuleType("mqt.core.qdmi")
-	core.builtin_driver = types.SimpleNamespace(open_device=lambda *args, **kwargs: opened.append(kwargs))
+	provider.open_device = lambda *args, **kwargs: opened.append(kwargs)
 	monkeypatch.setitem(sys.modules, provider.__name__, provider)
-	monkeypatch.setitem(sys.modules, core.__name__, core)
 	driver = QdmiDriver(_descriptor())
 	driver._device({"token": "user-token", "project_id": "project-a"})
 	driver._device({"token": "user-token", "project_id": "project-b"})
 	assert len(opened) == 2
-	assert [settings["custom3"] for settings in opened] == ["project-a", "project-b"]
+	assert [settings["project_id"] for settings in opened] == ["project-a", "project-b"]
 	assert all(settings["auth_file"] == os.devnull for settings in opened)
 
 

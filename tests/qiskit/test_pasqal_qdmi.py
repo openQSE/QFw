@@ -1,4 +1,4 @@
-# QFw's Pasqal profile with released Core, Pulser and native device wheels.
+# Test the Pasqal QDMI device with released MQT Core and Pulser wheels.
 
 import json
 import math
@@ -54,7 +54,7 @@ def test_native_pulser_program_preserves_register_order_and_format(profile):
 
 @pytest.mark.parametrize("source", ["not JSON", "{}", '[]'])
 def test_invalid_programs_fail_before_submission(profile, source):
-	with pytest.raises(DEFwExecutionError, match="invalid Pasqal Pulser JSON"):
+	with pytest.raises(DEFwExecutionError, match="invalid Pulser JSON for the Pasqal QDMI device"):
 		profile.encode(None, source, {}, None)
 
 

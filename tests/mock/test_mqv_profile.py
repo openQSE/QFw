@@ -1,4 +1,4 @@
-# MQV session policy and submission, without provider packages.
+# Session policy and submission for the MQV QDMI device.
 
 import sys
 import types
@@ -38,8 +38,7 @@ def _stub_core(monkeypatch, registered=("mqv.eqe1",)):
 	qdmi.builtin_driver = types.SimpleNamespace(
 		registered_device_ids=lambda: list(registered), open_device=open_device)
 	plugin = types.ModuleType("mqt.core.plugins.qiskit")
-	plugin.QDMIBackend = lambda device, device_id=None: types.SimpleNamespace(
-		device=device, device_id=device_id)
+	plugin.QDMIBackend = lambda device: types.SimpleNamespace(device=device)
 	monkeypatch.setitem(sys.modules, qdmi.__name__, qdmi)
 	monkeypatch.setitem(sys.modules, plugin.__name__, plugin)
 	return opened
@@ -87,7 +86,7 @@ def test_access_without_a_token_looks_up_device_access(monkeypatch):
 		raise RuntimeError("no credential for this user")
 
 	monkeypatch.setattr(device_access, "resolve_device_access", resolve_device_access)
-	with pytest.raises(DEFwExecutionError, match="MQV device access"):
+	with pytest.raises(DEFwExecutionError, match="MQV QDMI device"):
 		profile_for(_descriptor()).access({"user": "alice"})
 
 
@@ -110,7 +109,7 @@ def test_settings_left_unset_are_not_passed_to_the_library(monkeypatch):
 
 def test_an_unregistered_device_names_the_package(monkeypatch):
 	opened = _stub_core(monkeypatch, registered=("mqt.ddsim.default",))
-	with pytest.raises(DEFwExecutionError, match="MQV's QDMI device package"):
+	with pytest.raises(DEFwExecutionError, match="MQV QDMI device package"):
 		QdmiDriver(_descriptor())._device({"api_key": "token-a"})
 	assert opened == []
 

@@ -59,11 +59,9 @@ class QdmiDriver(BaseDriver):
 	# --- QDMI session / device binding -------------------------------
 
 	def _access(self, credential=None):
-		# The settings this resource's session opens with. What they are and
-		# where they come from is the provider's business (qdmi_profiles):
-		# IQM takes a server URL, an API token and a quantum computer alias,
-		# Amazon Braket a device ARN and Region, IBM a backend and instance CRN,
-		# and Pasqal a backend type with native service-account authentication.
+		# Each QDMI device profile resolves its own session settings. For
+		# example, the IQM QDMI device takes a URL, token and alias or UUID,
+		# while the Amazon Braket QDMI device takes a device ARN and Region.
 		return self._profile.access(credential)
 
 	def evict_reservation(self, reservation_id):
@@ -172,11 +170,11 @@ class QdmiDriver(BaseDriver):
 	def run_circuit(self, circuit):
 		# The circuit arrives in a format this QPM declares, QPY or OpenQASM 2
 		# or native Pulser JSON (see util.circuit_payload). The profile encodes
-		# it as the program its device library takes (IQM_JSON for IQM,
-		# OpenQASM 3 for Amazon Braket and IBM, CUSTOM1 for Pasqal), then it
-		# is submitted through MQT Core's
-		# QDMI job interface, polled to completion, and the counts are normalized to
-		# qhw-result-v1 (the same record the QRMI path produces).
+		# it in a format the selected QDMI device accepts, e.g. IQM_JSON for
+		# the IQM QDMI device, OpenQASM 3 for the Amazon Braket and IBM QDMI
+		# devices, or CUSTOM1 for the Pasqal QDMI device. The driver submits
+		# the job through MQT Core, polls it to completion and normalizes
+		# the counts to qhw-result-v1 (the same record the QRMI path produces).
 		# The reservation's credential, bound by the QPM controller
 		# (UTIL_QPM attaches it before the circuit reaches the provider).
 		credential = getattr(circuit, "provider_credential", None)
@@ -219,8 +217,6 @@ class QdmiDriver(BaseDriver):
 
 		timing = {}
 		start = time.monotonic()
-		# Native submission preserves the resource's Braket S3 destination,
-		# which the provider's Qiskit backend does not expose as a run option.
 		with instrumentation.backend_phase("submit"):
 			try:
 				job = device.submit_job(
@@ -276,7 +272,7 @@ class QdmiDriver(BaseDriver):
 		timing["total_wall_seconds"] = time.monotonic() - start
 		# QDMI keys a histogram by measured qubit, in the device library's
 		# order. The profile maps it back onto the circuit's classical bits
-		# where that differs (identity for IQM).
+		# where that differs (identity for the IQM QDMI device).
 		counts = self._profile.result_counts(counts, measurement)
 
 		record = qdmi_normalize.to_result_record(
@@ -289,11 +285,9 @@ class QdmiDriver(BaseDriver):
 		return record
 
 	def _serialize_program(self, iqm_circuit):
-		# Serialize the transcoded IQM circuit to the single-circuit JSON QDMI's
-		# IQM_JSON program expects. Prefer iqm-client's canonical serializer;
-		# fall back to a generic coercion. Validated against the live IQM circuit
-		# schema on hardware. The IQM profile calls this; it stays a driver
-		# method so a test can stand in for it.
+		# Serialize a single circuit in the IQM_JSON format expected by the
+		# IQM QDMI device. Prefer iqm-client's canonical serializer and fall
+		# back to a generic coercion. Keep this method replaceable in tests.
 		from util.iqm_transcode import to_jsonable
 		try:
 			# to_json_dict() is typed to take a dict, but build_iqm_circuit
@@ -312,12 +306,12 @@ class QdmiDriver(BaseDriver):
 			return json.dumps(payload)
 		except Exception as exc:
 			raise DEFwExecutionError(
-				f"failed to serialize the IQM circuit for QDMI: {exc}") from exc
+				f"failed to serialize the circuit for the IQM QDMI device: {exc}") from exc
 
 	def _queue_position(self, job):
 		# The job's position in the provider queue at submission. QDMI 1.3.3
 		# named QDMI_JOB_PROPERTY_QUEUEPOSITION, MQT Core 3.9 binds it, and
-		# QDMI-on-IQM serves it from 1.4.0 on. Before that the IQM device
+		# the IQM QDMI device serves it from 1.4.0 on. Before that the
 		# library parsed the value out of the submission response and only
 		# wrote it to a log line, so it existed and was unreachable.
 		#
@@ -349,7 +343,7 @@ class QdmiDriver(BaseDriver):
 		# runs past the deadline.
 		#
 		# A failed check ends the job at once. The device library has already
-		# retried a rate-limited request by then (QDMI-on-IQM honors IQM's
+		# retried a rate-limited request by then (the IQM QDMI device honors
 		# Retry-After), and QDMI reports the failure without its HTTP status,
 		# so a 429 cannot be told from any other failure here.
 		deadline = time.monotonic() + max(timeout, 0.0)

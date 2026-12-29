@@ -111,6 +111,6 @@ def test_the_pasqal_qdmi_profile_never_reads_the_entry(monkeypatch):
 
 	assert access["base_url"] == "https://env.example.org"
 	assert access["token"] == "cred-token"
-	assert access["custom1"] == "EMU_FREE"
-	assert access["custom3"] == "mine"
+	assert access["backend"] == "EMU_FREE"
+	assert access["project_id"] == "mine"
 	assert calls == []
