@@ -15,13 +15,16 @@
 # They need qiskit, iqm-client's Qiskit adapter and iqm.pulse. The CI mock job
 # installs none of those, so these run in the ci-qdmi job.
 
+import cmath
+import json
+import math
 import os
 import pathlib
 import sys
 import types
 
 import pytest
-from qiskit import QuantumCircuit
+from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -364,3 +367,98 @@ def test_a_client_that_cannot_build_a_backend_falls_back():
 
 	assert [op.name for op in iqm_circuit.instructions][:2] == ["prx", "cz"]
 	assert "qfw_transpiled_to_iqm" not in (iqm_circuit.metadata or {})
+
+
+# --- counts by classical bit --------------------------------------------------
+# IQM names the bits of an outcome and orders them as it likes. So each way
+# to build a circuit has to say which name stands for which classical bit.
+
+def _permuted():
+	# The asymmetric circuit of examples/tests/test_shim_smoke.py.
+	circuit = QuantumCircuit(3, 3)
+	circuit.x(0)
+	circuit.measure([2, 0, 1], [0, 2, 1])
+	return circuit, "100"
+
+
+def _in_order():
+	circuit = QuantumCircuit(3, 3)
+	circuit.x(0)
+	circuit.measure([0, 1, 2], [0, 1, 2])
+	return circuit, "001"
+
+
+def _sparse():
+	circuit = QuantumCircuit(3, 4)
+	circuit.x(1)
+	circuit.measure([1, 2], [2, 0])
+	return circuit, "0100"
+
+
+def _registers():
+	# Nothing measures into the register in the middle.
+	registers = [ClassicalRegister(size, name) for size, name in (
+		(2, "low"), (1, "idle"), (2, "high_1_2"))]
+	circuit = QuantumCircuit(QuantumRegister(3, "q"), *registers)
+	circuit.x([0, 1])
+	circuit.measure(0, registers[2][0])
+	circuit.measure(1, registers[0][1])
+	circuit.measure(2, registers[0][0])
+	return circuit, "01010"
+
+
+def _device_counts(iqm_circuit, turn):
+	# One-qubit gates on a perfect device. turn moves the names around.
+	chance = {}
+	states = {}
+	names = {}
+	for operation in iqm_circuit.instructions:
+		if operation.name == "barrier":
+			continue
+		qubit, = operation.locus
+		zero, one = states.get(qubit, (1, 0))
+		if operation.name == "measure":
+			names[operation.args["key"]] = round(abs(one) ** 2)
+			chance[qubit] = abs(one) ** 2
+			continue
+		assert operation.name == "prx"
+		half, phase = operation.args["angle"] / 2, operation.args["phase"]
+		cos, sin = math.cos(half), -1j * math.sin(half)
+		states[qubit] = (
+			cos * zero + sin * cmath.exp(-1j * phase) * one,
+			sin * cmath.exp(1j * phase) * zero + cos * one)
+	assert all(min(p, 1 - p) < 1e-9 for p in chance.values()), chance
+	keys = list(names)[turn:] + list(names)[:turn]
+	return [{
+		"measurement_keys": keys,
+		"counts": {"".join(str(names[key]) for key in keys): 10}}]
+
+
+@pytest.mark.parametrize("make", [_permuted, _in_order, _sparse, _registers])
+@pytest.mark.parametrize("route", ["serialized", "transpiled", "manual"])
+def test_counts_are_keyed_by_classical_bit(monkeypatch, make, route):
+	_iqm()
+	from defw_exception import DEFwExecutionError
+	from util import iqm_transcode
+
+	def unavailable(*args, **kwargs):
+		raise DEFwExecutionError("not on this route")
+
+	circuit, expected = make()
+	if route != "serialized":
+		monkeypatch.setattr(
+			iqm_transcode, "serialize_qiskit_to_iqm", unavailable)
+	if route == "manual":
+		monkeypatch.setattr(
+			iqm_transcode, "transpile_qiskit_to_iqm", unavailable)
+
+	iqm_circuit = iqm_transcode.build_iqm_circuit(
+		circuit, _architecture(), None)
+
+	assert bool(iqm_circuit.metadata.get("qfw_transpiled_to_iqm")) is (
+		route == "transpiled")
+	for turn in range(3):
+		assert iqm_transcode.counts_by_classical_bit(
+			_device_counts(iqm_circuit, turn), iqm_circuit) == {expected: 10}
+	# It travels with the circuit, so it has to be plain data.
+	json.dumps(iqm_circuit.metadata["classical_bits"])

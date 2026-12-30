@@ -204,14 +204,26 @@ class IqmQdmiProfile(QdmiProfile):
 		# dynamic-architecture dict like QRMI's target(), so it is rebuilt
 		# from QDMI topology and the calibration set id (iqm_architecture).
 		# Serialization stays a driver method, so a test can stand in for it.
-		from util.iqm_transcode import build_iqm_circuit
+		from util.iqm_transcode import CLASSICAL_BITS, build_iqm_circuit
 		mapping = info.get("iqm_qubit_mapping") or info.get("qubit_mapping")
 		device = backend.device
 		topo = qdmi_normalize.extract_topology(device)
 		dynamic = iqm_architecture(topo, qdmi_normalize._calibration_set_id(
 			device, self.calibration_set_slot))
 		iqm_circuit = build_iqm_circuit(source, dynamic, mapping)
-		return driver._serialize_program(iqm_circuit), "IQM_JSON", None
+		return (
+			driver._serialize_program(iqm_circuit), "IQM_JSON",
+			iqm_circuit.metadata[CLASSICAL_BITS])
+
+	def result_counts(self, counts, measurement):
+		# The device library puts the bits in the order in which the program
+		# measures them, the first one rightmost, whatever order the server
+		# used. That is Qiskit's order only for a circuit that measures all
+		# its classical bits, and in order.
+		from util.iqm_transcode import key_counts_by_classical_bit
+		return key_counts_by_classical_bit(
+			{outcome[::-1]: count for outcome, count in counts.items()},
+			[key for key, _bits in measurement["keys"]], measurement)
 
 
 class BraketQdmiProfile(QdmiProfile):

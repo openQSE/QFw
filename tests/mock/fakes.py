@@ -347,3 +347,11 @@ class FakeAdmissionContext:
 
 	def record_actual_request(self, reservation_id, actual):
 		pass
+
+
+def fake_iqm_circuit(keys=(("c_1_0_0", (0,)),), width=1):
+	"""What build_iqm_circuit returns, as far as the drivers look into it."""
+	return types.SimpleNamespace(instructions=(), metadata={
+		"classical_bits": {
+			"width": width,
+			"keys": [[key, list(bits)] for key, bits in keys]}})

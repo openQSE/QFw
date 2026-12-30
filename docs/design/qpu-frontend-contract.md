@@ -521,6 +521,18 @@ Still to come: the
 richer job lifecycle. The comparison of OpenQASM 3 and QIR as circuit forms is
 in the `openQSE/development-analysis` repository.
 
+**Counts on the IQM paths.** The native path, QRMI, and QDMI all return counts
+keyed by classical bit: bit 0 is rightmost, a bit that nothing measures reads
+0, and registers are joined without a separator. IQM itself joins the bits in
+the order of the `measurement_keys` it sends with the counts, the first one
+leftmost, and the device uses the order in which the circuit measures. So
+`util/iqm_transcode.py` records in the circuit's metadata (`classical_bits`)
+which classical bits each measurement key stands for, and each path uses that
+to rebuild the keys. The IQM QDMI device resolves the server's order itself and
+returns the order of the program, reversed. Counts whose keys do not match the
+circuit raise an error. `qhw_result["extensions"]["iqm.v1"]` keeps
+`measurement_counts` as the device sent them on the native and QRMI paths.
+
 **Amazon Braket QDMI device.** The `amazon-braket-qdmi` package maps each
 session to a device ARN and each job to a quantum task. It reads results
 from S3. QFw uses this device through QDMI only (`libraries: [qdmi]`,

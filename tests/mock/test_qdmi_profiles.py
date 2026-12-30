@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from tests.mock.fakes import stub_qdmi_session
+from tests.mock.fakes import fake_iqm_circuit, stub_qdmi_session
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -264,24 +264,27 @@ def test_a_missing_device_library_names_its_package(monkeypatch):
 def test_the_iqm_profile_encodes_an_iqm_json_program(monkeypatch):
 	import util.iqm_transcode as iqm_transcode
 	calls = []
+	iqm_circuit = fake_iqm_circuit()
 
 	def build_iqm_circuit(source, dynamic, mapping):
 		calls.append((source, dynamic, mapping))
-		return "iqm-circuit"
+		return iqm_circuit
 
 	monkeypatch.setattr(iqm_transcode, "build_iqm_circuit", build_iqm_circuit)
 	monkeypatch.setattr(
 		qdmi_driver.qdmi_normalize, "extract_topology",
 		lambda device: {"qubits": ["QB1", "QB2"]})
 	driver = QdmiDriver({"provider": "iqm"})
-	driver._serialize_program = lambda iqm_circuit: f"json:{iqm_circuit}"
+	driver._serialize_program = lambda circuit: (
+		"json" if circuit is iqm_circuit else None)
 
 	encoded = driver._profile.encode(
 		driver, "OPENQASM 2.0;", {"qubit_mapping": {"q0": "QB2"}},
 		types.SimpleNamespace(device=object()))
 
 	# The format is a name, resolved by the driver only at submission.
-	assert encoded == ("json:iqm-circuit", "IQM_JSON", None)
+	assert encoded == (
+		"json", "IQM_JSON", iqm_circuit.metadata["classical_bits"])
 	assert calls == [
 		("OPENQASM 2.0;", {"qubits": ["QB1", "QB2"]}, {"q0": "QB2"})]
 
@@ -360,7 +363,7 @@ def test_the_iqm_profile_transcodes_against_the_rebuilt_architecture(
 
 	def build_iqm_circuit(source, dynamic, mapping):
 		calls.append(dynamic)
-		return "iqm-circuit"
+		return fake_iqm_circuit()
 
 	def calibration_set_id(device, slot):
 		slots.append(slot)
@@ -374,7 +377,7 @@ def test_the_iqm_profile_transcodes_against_the_rebuilt_architecture(
 		qdmi_driver.qdmi_normalize, "_calibration_set_id",
 		calibration_set_id)
 	driver = QdmiDriver({"provider": "iqm"})
-	driver._serialize_program = lambda iqm_circuit: f"json:{iqm_circuit}"
+	driver._serialize_program = lambda iqm_circuit: "{}"
 
 	driver._profile.encode(driver, "OPENQASM 2.0;", {}, types.SimpleNamespace(device=object()))
 
@@ -391,7 +394,6 @@ def test_the_iqm_profile_defaults():
 	assert profile.check_shots(10_000) is None
 	assert profile.timeout_seconds({}) == 300.0
 	assert profile.timeout_seconds({"timeout": "12"}) == 12.0
-	assert profile.result_counts({"01": 3}, None) == {"01": 3}
 
 
 @pytest.mark.parametrize("provider", ["iqm", "aws", "ibm"])
@@ -444,7 +446,7 @@ def _running_driver(monkeypatch, counts, records, submitted):
 	import util.iqm_transcode as iqm_transcode
 	monkeypatch.setattr(
 		iqm_transcode, "build_iqm_circuit",
-		lambda *args, **kwargs: "iqm-circuit")
+		lambda *args, **kwargs: fake_iqm_circuit())
 	monkeypatch.setattr(
 		qdmi_driver.qdmi_normalize, "extract_topology",
 		lambda device: {"qubits": ["QB1"]})

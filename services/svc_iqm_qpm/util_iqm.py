@@ -7,7 +7,7 @@ from util.device_access import (
 from util.circuit_payload import qiskit_input
 from util import instrumentation
 from util.iqm_transcode import (
-	build_iqm_circuit, to_jsonable)
+	build_iqm_circuit, counts_by_classical_bit, to_jsonable)
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 import logging
@@ -307,19 +307,6 @@ def normalize_status(status):
 	return str(status)
 
 
-def normalize_counts(measurement_counts):
-	data = to_jsonable(measurement_counts)
-	if isinstance(data, list) and data:
-		first = data[0]
-	elif isinstance(data, dict):
-		first = data
-	else:
-		return {}
-	if isinstance(first, dict) and "counts" in first:
-		return first.get("counts") or {}
-	return first if isinstance(first, dict) else {}
-
-
 def get_dynamic_qubits(data):
 	qubits = data.get("qubits") or []
 	if isinstance(qubits, dict):
@@ -567,7 +554,7 @@ class IQMServiceClient:
 		timing["total_wall_seconds"] = time.monotonic() - start
 
 		counts_data = to_jsonable(measurement_counts)
-		counts = normalize_counts(measurement_counts)
+		counts = counts_by_classical_bit(counts_data, iqm_circuit)
 		raw_payload = {
 			"circuits": to_jsonable([iqm_circuit]),
 			"run_request": to_jsonable(run_request),
@@ -596,6 +583,8 @@ class IQMServiceClient:
 		instrumentation.record_vendor_timing(vendor_phases(timing_summary))
 		qhw_result = self.normalize_qhw(
 			"result", raw_payload, include_raw=self._include_raw_results)
+		# The record's IQM extension keeps the counts as the device sent them.
+		qhw_result["result"]["counts"] = counts
 		record["qhw_result"] = qhw_result
 		self._latest_cid = cid
 		self._last_metadata[cid] = record

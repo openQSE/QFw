@@ -313,7 +313,7 @@ class IqmQrmiProfile(QrmiProfile):
 			or dynamic.get("calibration_set_id"))
 
 		from util.circuit_payload import qiskit_input
-		from util.iqm_transcode import build_iqm_circuit
+		from util.iqm_transcode import build_iqm_circuit, counts_by_classical_bit
 		with instrumentation.qpm_transpile():
 			circuit = qiskit_input(info)
 			iqm_circuit = build_iqm_circuit(circuit, dynamic, mapping)
@@ -341,8 +341,12 @@ class IqmQrmiProfile(QrmiProfile):
 			"measurement_counts": measurement_counts,
 			"circuits": circuits or [],
 		}
+		counts = counts_by_classical_bit(measurement_counts, iqm_circuit)
 		from qhw_iqm import normalize_result
-		return normalize_result(raw, device_id=driver._device_id())
+		record = normalize_result(raw, device_id=driver._device_id())
+		# The record's IQM extension keeps the counts as the device sent them.
+		record["result"]["counts"] = counts
+		return record
 
 	def _build_iqmjson(self, driver, iqm_circuit, shots, calibration_set_id):
 		# Build an iqm-client RunRequest the same way QRMI's own Qiskit adapter
