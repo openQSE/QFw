@@ -272,7 +272,7 @@ class QdmiDriver(BaseDriver):
 		timing["total_wall_seconds"] = time.monotonic() - start
 		# QDMI keys a histogram by measured qubit, in the device library's
 		# order. The profile maps it back onto the circuit's classical bits
-		# where that differs (identity for the IQM QDMI device).
+		# where that differs.
 		counts = self._profile.result_counts(counts, measurement)
 
 		record = qdmi_normalize.to_result_record(

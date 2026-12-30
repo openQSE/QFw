@@ -96,6 +96,103 @@ def split_qasm_statements(qasm):
 	return statements
 
 
+# The entry of a circuit's metadata that says which classical bits its
+# measurements write. Every build function below sets it.
+CLASSICAL_BITS = "classical_bits"
+
+
+def classical_bits(instructions, bits_by_key, width):
+	"""Describe where the measurements of an IQM circuit put their results.
+
+	Returns {"width": the number of classical bits in the circuit, "keys":
+	[[measurement key, [classical bit of each measured qubit]], ...]}, in the
+	order of the measurements.
+	"""
+	return {
+		"width": width,
+		"keys": [
+			[operation.args["key"], list(bits_by_key[operation.args["key"]])]
+			for operation in instructions if operation.name == "measure"],
+	}
+
+
+def qiskit_classical_bits(instructions, serialized, original):
+	# The serializer names each measurement after its register and bit. Ask
+	# its own class for the name of every bit rather than take names apart.
+	# The bits are those of the original circuit, because the transpiler
+	# drops a classical register that nothing measures into.
+	from iqm.qiskit_iqm.qiskit_to_iqm import MeasurementKey
+	original_bit = {
+		(register.name, index): original.find_bit(clbit).index
+		for register in original.cregs
+		for index, clbit in enumerate(register)}
+	bits_by_key = {}
+	for clbit in serialized.clbits:
+		registers = serialized.find_bit(clbit).registers
+		if registers:
+			register, index = registers[0]
+			key = str(MeasurementKey.from_clbit(clbit, serialized))
+			bits_by_key[key] = [original_bit[register.name, index]]
+	return classical_bits(instructions, bits_by_key, original.num_clbits)
+
+
+def key_counts_by_classical_bit(counts, keys, layout):
+	"""Key a histogram by classical bit, with bit 0 rightmost, as Qiskit does.
+
+	counts has the bits in the order of keys, the first one leftmost. layout
+	is what classical_bits returned for the circuit. A classical bit that no
+	measurement writes reads 0. Keys that are not exactly those of the
+	circuit are an error, because a guess would give wrong counts that look
+	right.
+	"""
+	bits_by_key = {key: bits for key, bits in layout["keys"]}
+	if sorted(keys) != sorted(bits_by_key):
+		raise DEFwExecutionError(
+			f"IQM returned counts for the measurements {sorted(keys)}, but "
+			f"the circuit has {sorted(bits_by_key)}")
+	order = [bit for key in keys for bit in bits_by_key[key]]
+	width = layout["width"]
+	keyed = {}
+	for outcome, count in counts.items():
+		if len(outcome) != len(order):
+			raise DEFwExecutionError(
+				f"IQM returned the outcome {outcome!r} for a circuit that "
+				f"measures {len(order)} bits")
+		out = ["0"] * width
+		for value, bit in zip(outcome, order):
+			out[width - 1 - bit] = value
+		key = "".join(out)
+		keyed[key] = keyed.get(key, 0) + int(count)
+	return keyed
+
+
+def counts_by_classical_bit(measurement_counts, iqm_circuit):
+	"""Return the counts of one circuit from IQM's measurement_counts.
+
+	IQM joins the bits of an outcome in the order of the measurement_keys it
+	sends along, the first one leftmost. The device orders them as the
+	circuit measures. So a circuit that measures its bits in order reads
+	backwards against Qiskit, and any other one reads in no order a client
+	could expect.
+	"""
+	data = to_jsonable(measurement_counts)
+	if not data:
+		return {}
+	if isinstance(data, dict):
+		data = [data]
+	if len(data) != 1:
+		raise DEFwExecutionError(
+			f"IQM returned counts for {len(data)} circuits instead of one")
+	keys = data[0].get("measurement_keys")
+	if keys is None:
+		raise DEFwExecutionError(
+			"IQM returned counts without measurement_keys, so their bits "
+			"cannot be told apart")
+	return key_counts_by_classical_bit(
+		data[0].get("counts") or {}, keys,
+		iqm_circuit.metadata[CLASSICAL_BITS])
+
+
 def load_qiskit_circuit(circuit):
 	# A QuantumCircuit, loaded from QPY by util.circuit_payload, is used as it
 	# is. OpenQASM 2 text is parsed.
@@ -258,6 +355,8 @@ def transpile_qiskit_to_iqm(circuit, client=None, calibration_set_id=None,
 			}
 		instructions = tuple(serialize_instructions(
 			transpiled, qubit_index_to_name=index_to_name))
+		layout = qiskit_classical_bits(
+			instructions, transpiled, qiskit_circuit)
 	except Exception as exc:
 		raise DEFwExecutionError(
 			"IQM could not transpile the circuit to native operations. "
@@ -266,6 +365,7 @@ def transpile_qiskit_to_iqm(circuit, client=None, calibration_set_id=None,
 	metadata = dict(getattr(transpiled, "metadata", None) or {})
 	metadata["qfw_transpiled_to_iqm"] = True
 	metadata["logical_to_physical"] = index_to_name
+	metadata[CLASSICAL_BITS] = layout
 	effective_calibration_set_id = (
 		_iqm_backend_calibration_set_id(backend)
 		or _architecture_calibration_set_id(backend))
@@ -293,6 +393,8 @@ def serialize_qiskit_to_iqm(circuit, dynamic_architecture, mapping):
 	try:
 		instructions = qiskit_to_iqm.serialize_instructions(
 			qiskit_circuit, index_to_name)
+		layout = qiskit_classical_bits(
+			instructions, qiskit_circuit, qiskit_circuit)
 	except Exception as exc:
 		raise DEFwExecutionError(
 			"IQM could not serialize the circuit. Transpile the circuit "
@@ -301,21 +403,24 @@ def serialize_qiskit_to_iqm(circuit, dynamic_architecture, mapping):
 	return Circuit(
 		name=qiskit_circuit.name or "qfw_iqm_circuit",
 		instructions=tuple(instructions),
-		metadata={"logical_to_physical": index_to_name},
+		metadata={
+			"logical_to_physical": index_to_name,
+			CLASSICAL_BITS: layout,
+		},
 	)
 
 
-def parse_ref(ref, qregs):
+def parse_ref(ref, regs, kind="qubit"):
 	ref = ref.strip()
 	match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\[(\d+)\]$", ref)
 	if match:
 		reg, index = match.group(1), int(match.group(2))
-		if reg not in qregs or index >= qregs[reg]:
-			raise DEFwExecutionError(f"unknown OpenQASM qubit reference {ref}")
+		if reg not in regs or index >= regs[reg]:
+			raise DEFwExecutionError(f"unknown OpenQASM {kind} reference {ref}")
 		return [(reg, index)]
-	if ref in qregs:
-		return [(ref, index) for index in range(qregs[ref])]
-	raise DEFwExecutionError(f"unknown OpenQASM qubit reference {ref}")
+	if ref in regs:
+		return [(ref, index) for index in range(regs[ref])]
+	raise DEFwExecutionError(f"unknown OpenQASM {kind} reference {ref}")
 
 
 def build_manual_iqm_circuit(qasm, dynamic_architecture, mapping):
@@ -324,6 +429,7 @@ def build_manual_iqm_circuit(qasm, dynamic_architecture, mapping):
 	qregs = {}
 	cregs = {}
 	operations = []
+	bits_by_key = {}
 
 	for statement in statements:
 		if statement.startswith("OPENQASM") or statement.startswith("include"):
@@ -364,6 +470,13 @@ def build_manual_iqm_circuit(qasm, dynamic_architecture, mapping):
 	else:
 		qubit_map = {key: physical[index] for index, key in enumerate(ordered)}
 
+	# The place of each register's bit 0 among all classical bits.
+	first_bit = {}
+	num_clbits = 0
+	for reg, size in cregs.items():
+		first_bit[reg] = num_clbits
+		num_clbits += size
+
 	for statement in statements:
 		if statement.startswith(("OPENQASM", "include", "qreg", "creg")):
 			continue
@@ -386,9 +499,14 @@ def build_manual_iqm_circuit(qasm, dynamic_architecture, mapping):
 			match_cref = re.match(r"^(\w+)\[(\d+)\]$", cref)
 			if match_cref:
 				key = f"{match_cref.group(1)}{match_cref.group(2)}"
-			elif cref not in cregs:
+			crefs = [
+				first_bit[reg] + index
+				for reg, index in parse_ref(cref, cregs, "classical")]
+			if len(crefs) != len(qrefs):
 				raise DEFwExecutionError(
-					f"unknown OpenQASM classical reference {cref}")
+					f"OpenQASM measurement of {len(qrefs)} qubits into "
+					f"{len(crefs)} classical bits: {statement}")
+			bits_by_key[key] = crefs
 			operations.append(CircuitOperation(
 				name="measure",
 				locus=tuple(qubit_map[key] for key in qrefs),
@@ -426,7 +544,11 @@ def build_manual_iqm_circuit(qasm, dynamic_architecture, mapping):
 	return Circuit(
 		name="qfw_iqm_circuit",
 		instructions=tuple(operations),
-		metadata={"logical_to_physical": to_jsonable(qubit_map)},
+		metadata={
+			"logical_to_physical": to_jsonable(qubit_map),
+			CLASSICAL_BITS: classical_bits(
+				operations, bits_by_key, num_clbits),
+		},
 	)
 
 

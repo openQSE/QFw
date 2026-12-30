@@ -24,7 +24,7 @@ from defw_exception import DEFwExecutionError  # noqa: E402
 from svc_lib_qpm import svc_qrc  # noqa: E402
 from svc_lib_qpm.drivers import qdmi_driver  # noqa: E402
 from svc_lib_qpm.drivers.qrmi_driver import QrmiDriver  # noqa: E402
-from tests.mock.fakes import stub_qdmi_session  # noqa: E402
+from tests.mock.fakes import fake_iqm_circuit, stub_qdmi_session  # noqa: E402
 
 
 def _cancelled():
@@ -204,7 +204,7 @@ def test_a_cancel_before_submission_submits_no_qdmi_job(monkeypatch):
 	import util.iqm_transcode as iqm_transcode
 	monkeypatch.setattr(
 		iqm_transcode, "build_iqm_circuit",
-		lambda *args, **kwargs: object())
+		lambda *args, **kwargs: fake_iqm_circuit())
 	monkeypatch.setattr(
 		qdmi_driver.qdmi_normalize, "extract_topology",
 		lambda device: {"qubits": ["QB1"]})
